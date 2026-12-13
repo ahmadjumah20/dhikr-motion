@@ -66,3 +66,6 @@ Caption style (short + nice, Ahmad rejected long ones): one emotional line + the
 
 ## 10. Weekly performance check (Fridays only)
 `list_posts` with `includeMetrics: true` for the last 14 days on the dhikr.motion channels. Note which topics/hooks got the most views/likes and reorder the `todo` rows in topics.md so similar topics come first. Mention the top video in the Friday call.
+
+## Learnings
+- 2026-12-13: fingerprints (68s) got 685 views, 8.6% engagement, but avg watch time only ~12s. Retention drops early: keep videos ~45–60s, put the most striking visual + hook in the first 3s, and cut slow beats.
