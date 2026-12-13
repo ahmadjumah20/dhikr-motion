@@ -1,0 +1,167 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"></head><body>
+<script type="importmap">{"imports":{"three":"./node_modules/three/build/three.module.js"}}</script>
+<script type="module">
+import {THREE,renderer,NOISE,makeBg,overlay,camKeys,ramp,ease,lerp,clamp,starPoints,rubElHizb,mihrab,outroHTML,loadFonts} from './common.js';
+const HANDLE=new URLSearchParams(location.search).get('h')||'@dhikr.motion';
+const T_END=61.5;
+const scene=new THREE.Scene();const bg=makeBg(scene);
+const cam=new THREE.PerspectiveCamera(34,720/1280,.1,400);
+const amb=new THREE.AmbientLight(0x88aacc,.55);scene.add(amb);
+const sun=new THREE.DirectionalLight(0xfff1d6,2.4);sun.position.set(6,10,-4);scene.add(sun);
+const setBg=(a,b)=>{bg.uniforms.c1.value.set(a);bg.uniforms.c2.value.set(b);};
+
+// ---------- STRAIT MAP ----------
+const map=new THREE.Group();scene.add(map);
+const cz=x=>.8*Math.sin(x*.12);           // channel centre line
+const hw=x=>1.3+.05*x*x;                  // half width, narrowest at x=0
+const sn=(x,z)=>Math.sin(x*.9+z*.4)*.5+Math.sin(x*.37-z*1.1)*.7+Math.sin(x*2.1+z*1.7)*.25+Math.sin(z*.6+1)*.6;
+const lg=new THREE.PlaneGeometry(60,60,240,240);lg.rotateX(-Math.PI/2);
+{const p=lg.attributes.position,cols=[];const c=new THREE.Color();
+ for(let i=0;i<p.count;i++){const x=p.getX(i),z=p.getZ(i);const d=Math.abs(z-cz(x))-hw(x);
+  const land=THREE.MathUtils.smoothstep(d,0,2.2);const hgt=land*Math.max(.3,.9+.55*sn(x,z)+.9*THREE.MathUtils.smoothstep(d,2,9))-(1-land)*1.2;
+  p.setY(i,hgt);
+  if(hgt<.15)c.set(0xd8c59a);else if(hgt<1.1)c.lerpColors(new THREE.Color(0x8a9a55),new THREE.Color(0x6d7f45),clamp((hgt-.15)));else c.lerpColors(new THREE.Color(0x8c7454),new THREE.Color(0xb7a48a),clamp((hgt-1.1)/1.2));
+  cols.push(c.r,c.g,c.b);}
+ lg.setAttribute('color',new THREE.Float32BufferAttribute(cols,3));lg.computeVertexNormals();}
+map.add(new THREE.Mesh(lg,new THREE.MeshStandardMaterial({vertexColors:true,roughness:.95})));
+const WU={uT:{value:0},uHiA:{value:0},uHiM:{value:0},uSalt:{value:0}};
+const water=new THREE.Mesh(new THREE.PlaneGeometry(60,60,1,1).rotateX(-Math.PI/2),new THREE.ShaderMaterial({uniforms:WU,transparent:false,
+ vertexShader:`varying vec3 wp;void main(){vec4 w=modelMatrix*vec4(position,1.);wp=w.xyz;gl_Position=projectionMatrix*viewMatrix*w;}`,
+ fragmentShader:NOISE+`uniform float uT,uHiA,uHiM,uSalt;varying vec3 wp;void main(){
+  vec2 q=wp.xz;float e=.05;float n0=fbm(vec3(q*1.4,uT*.25));float nx=fbm(vec3((q+vec2(e,0))*1.4,uT*.25)),nz=fbm(vec3((q+vec2(0,e))*1.4,uT*.25));
+  vec3 N=normalize(vec3((n0-nx)*1.6,1.,(n0-nz)*1.6));vec3 V=normalize(cameraPosition-wp);vec3 L=normalize(vec3(6.,10.,-4.));
+  float k=smoothstep(-2.5,2.5,wp.x);
+  vec3 atl=vec3(.07,.33,.56),med=vec3(.04,.42,.44);vec3 c=mix(atl,med,k);
+  c+=vec3(.12,.28,.45)*uHiA*(1.-k);c+=vec3(.08,.36,.3)*uHiM*k;
+  float fr=pow(1.-max(dot(N,V),0.),3.);c=mix(c,vec3(.55,.75,.9),fr*.5);
+  c+=vec3(1.,.95,.8)*pow(max(dot(reflect(-L,N),V),0.),60.)*.8;
+  float sp=step(.9965,h13(vec3(floor(q*18.),floor(uT*2.))))*uSalt*k;c+=sp*vec3(1.);
+  gl_FragColor=vec4(c,1.);}`}));
+map.add(water);
+// sun + vapour
+const sunS=new THREE.Mesh(new THREE.SphereGeometry(1.4,32,16),new THREE.MeshBasicMaterial({color:0xffd27a}));
+const sunHalo=new THREE.Mesh(new THREE.PlaneGeometry(9,9),new THREE.ShaderMaterial({transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,
+ vertexShader:`varying vec2 v;void main(){v=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+ fragmentShader:`varying vec2 v;void main(){float d=distance(v,vec2(.5));gl_FragColor=vec4(vec3(1.,.75,.35)*pow(max(0.,1.-d*2.),2.5)*.9,1.);}`}));
+const sunG=new THREE.Group();sunG.add(sunS,sunHalo);map.add(sunG);
+const NV=500;const vg=new THREE.BufferGeometry();const vbase=[];for(let i=0;i<NV;i++)vbase.push(2+Math.random()*16,Math.random(),-8+Math.random()*16);
+vg.setAttribute('position',new THREE.Float32BufferAttribute(new Float32Array(NV*3),3));
+const vap=new THREE.Points(vg,new THREE.PointsMaterial({color:0xdff3ff,size:.09,transparent:true,opacity:.7,depthWrite:false}));map.add(vap);
+
+// ---------- CUTAWAY BLOCK ----------
+const block=new THREE.Group();scene.add(block);
+const bw=5,bd=3.2,bh=3.2;const BU={uGlow:{value:0},uGold:{value:0},uT:{value:0}};
+const sideMat=new THREE.ShaderMaterial({uniforms:BU,vertexShader:`varying vec3 wp;varying vec3 lp;void main(){lp=position;vec4 w=modelMatrix*vec4(position,1.);wp=w.xyz;gl_Position=projectionMatrix*viewMatrix*w;}`,
+ fragmentShader:NOISE+`uniform float uGlow,uGold,uT;varying vec3 wp;varying vec3 lp;void main(){
+  float y=lp.y-1.6; float bound=-1.25+0.07*sin(lp.x*1.6+lp.z*1.3+uT*.4)+0.08*fbm(lp*2.+vec3(uT*.1,0,0));
+  float t=fbm(vec3(lp.x*1.2-uT*.15,y*3.,lp.z*1.2));
+  vec3 atl=mix(vec3(.10,.42,.62),vec3(.16,.58,.78),smoothstep(-.4,1.6,y))+t*.08;
+  vec3 med=mix(vec3(.02,.16,.22),vec3(.05,.30,.33),t);
+  float k=smoothstep(bound-.05,bound+.05,y);float mixz=exp(-pow((y-bound)*6.,2.))*fbm(vec3(lp.x*4.,y*10.,lp.z*4.));
+  vec3 c=mix(med,atl,k);c=mix(c,(med+atl)*.5,mixz*.35);
+  vec3 lc=mix(vec3(1.,.82,.55),vec3(1.,.7,.25),uGold);
+  float line=exp(-pow((y-bound)*(22.-uGlow*8.),2.));c+=lc*line*(.7+uGlow*1.1);
+  c*=.75+.25*smoothstep(-1.6,1.6,y);gl_FragColor=vec4(c,1.);}`});
+const box=new THREE.Mesh(new THREE.BoxGeometry(bw,bh,bd),sideMat);box.position.y=-bh/2;block.add(box);
+const sg=new THREE.PlaneGeometry(bw,bd,160,100);sg.rotateX(-Math.PI/2);
+{const pos=sg.attributes.position;for(let i=0;i<pos.count;i++){const x=pos.getX(i),z=pos.getZ(i);pos.setY(i,.025*Math.sin(x*6+z*4)+.015*Math.sin(x*13-z*9)+.01*Math.cos(z*17+x*3)+.002);}sg.computeVertexNormals();}
+const surf=new THREE.Mesh(sg,new THREE.MeshPhysicalMaterial({color:0x2a9fc2,roughness:.18,clearcoat:1,emissive:0x07384a}));block.add(surf);
+// Spain coast behind the block (no coplanar faces: offset from block back face)
+const cg=new THREE.BoxGeometry(bw+.6,1,1.4,60,4,20);{const p=cg.attributes.position;for(let i=0;i<p.count;i++){const X=p.getX(i),Y=p.getY(i),Z=p.getZ(i);if(Y>0)p.setY(i,Y+.3*Math.sin(X*2.1+Z*1.7)+.22*Math.sin(X*4.3-Z*3.1)+.35);}cg.computeVertexNormals();}
+const coast=new THREE.Mesh(cg,new THREE.MeshStandardMaterial({color:0x9a7a52,roughness:.95}));coast.position.set(0,-.9,-bd/2-.75);coast.scale.y=1.4;block.add(coast);
+// flow particles on the front face
+const NP=420;const pg=new THREE.BufferGeometry();const pb=[];const pc=[];
+for(let i=0;i<NP;i++){const top=i<NP*.5;pb.push(Math.random(),top?lerp(-1.05,-.12,Math.random()):lerp(-3.05,-1.45,Math.random()),top?1:0,.6+Math.random()*.8);
+ const c=top?new THREE.Color(0xcdeeff):new THREE.Color(0xffc979);pc.push(c.r,c.g,c.b);}
+pg.setAttribute('position',new THREE.Float32BufferAttribute(new Float32Array(NP*3),3));pg.setAttribute('color',new THREE.Float32BufferAttribute(pc,3));
+const flow=new THREE.Points(pg,new THREE.PointsMaterial({size:.085,vertexColors:true,transparent:true,opacity:.95,depthWrite:false}));block.add(flow);
+
+// ---------- ATLANTIC SPREAD SLAB ----------
+const SU={uReach:{value:0},uT:{value:0}};
+const slab=new THREE.Mesh(new THREE.BoxGeometry(16,3,1.2),new THREE.ShaderMaterial({uniforms:SU,
+ vertexShader:`varying vec3 lp;void main(){lp=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+ fragmentShader:NOISE+`uniform float uReach,uT;varying vec3 lp;void main(){
+  float y=lp.y; vec3 c=mix(vec3(.01,.06,.12),vec3(.10,.42,.62),smoothstep(-1.5,1.5,y));c+=fbm(vec3(lp.x*.8,y*3.,uT*.1))*.05;
+  float front=8.-uReach*15.5; float n=fbm(vec3(lp.x*.7,y*4.,lp.z+uT*.15));
+  float core=-.35+.12*sin(lp.x*.6+uT*.3); float thick=.32+.12*n;
+  float tongue=smoothstep(thick,thick*.4,abs(y-core))*smoothstep(front-.8,front+.8,lp.x+n*1.2);
+  for(int i=0;i<4;i++){float fi=float(i);vec2 mc=vec2(6.-fi*3.6-uReach*1.5,core-.35-fi*.12);float md=length((lp.xy-mc)*vec2(.8,1.6));
+   tongue=max(tongue,smoothstep(.55,.3,md)*step(front,mc.x));}
+  vec3 salt=mix(vec3(.95,.55,.2),vec3(1.,.8,.45),n);c=mix(c,salt,tongue*mix(1.,.55,smoothstep(8.,-8.,lp.x)));
+  c+=vec3(.9,.95,1.)*smoothstep(1.46,1.5,y)*.4;
+  gl_FragColor=vec4(c,1.);}`}));
+scene.add(slab);
+// ---------- QURAN ----------
+const star=mihrab(1.25);scene.add(star);const star2=mihrab(2.3,0x8fe6dc,.22);scene.add(star2);
+const gold=starPoints(160,[7,12,4],0xffcb7d,.045);scene.add(gold);
+
+const all=[map,block,slab,star,star2,gold];
+function show(...o){all.forEach(x=>x.visible=o.includes(x));}
+
+const tags=[[0,8.2,'02 · the strait'],[8.2,18.6,'why they differ'],[18.6,33.3,'two layers'],[33.3,42.7,'how far it goes'],[42.7,48,'1,400 years ago'],[48,55.8,'Surah Ar-Rahman 55:19–20'],[55.8,57.9,'the barrier']];
+const caps=[[0,3.45,'At the Strait of Gibraltar,','two seas *meet.*'],[3.7,5.85,'The Atlantic Ocean','on *one side.*'],[5.9,7.95,'The Mediterranean Sea','on the *other.*'],
+[8.3,13.85,'The hot sun evaporates water,','leaving the *salt* behind.'],[14.1,18.45,'So the Mediterranean is saltier,','and saltier water is *heavier.*'],
+[18.75,21.3,'When the two meet,',"they don't just *blend.*"],[21.4,25.6,'Heavy Mediterranean water','*sinks* and flows out the bottom,'],
+[25.62,28.45,'while lighter Atlantic water','flows *in on top.*'],[28.75,33.1,'Between them forms a','*boundary* layer.'],
+[33.5,38.45,'Some water mixes at the edge,','but the Med layer keeps its *own character,*'],[38.5,42.65,'so salty that scientists can trace it','far across the *Atlantic.*'],
+[42.85,47.95,'Over 1,400 years ago,','the Quran described *two seas:*'],[55.82,57.85,'','And Allah knows *best.*']];
+const ars=[[48.0,51.8,'مَرَجَ الْبَحْرَيْنِ يَلْتَقِيَانِ','"He released the two seas, meeting side by side;"',260],
+[51.82,55.8,'بَيْنَهُمَا بَرْزَخٌ لَّا يَبْغِيَانِ','"Between them is a <em>barrier</em> so neither of them transgresses."',260]];
+const labels=[[0.6,8,'Spain',420,520,'#c9b48e'],[0.6,8,'Morocco',90,1000,'#c9b48e'],[3.8,8,'Atlantic',40,800,'#4fb4e0'],[6.0,8,'Mediterranean',420,860,'#2bb3a6'],
+[10.2,13.9,'Water evaporates · salt stays',150,1010,'#dff3ff'],
+[19.6,33.2,'Atlantic · lighter, flows in →',60,600,'#4fb4e0'],[21.8,33.2,'← Mediterranean · saltier, flows out',150,1095,'#ffc979'],
+[30.0,33.2,'Halocline · salt changes sharply',90,900,'#ffcb7d'],
+[34.2,42.6,'Gibraltar',520,560,'#ffc979'],[36.5,42.6,'Med water · about 1,000 m deep',120,880,'#ffc979'],[38.5,42.6,'Atlantic Ocean',60,560,'#4fb4e0']];
+const fades=[[18.4,18.8],[33.1,33.5],[42.5,42.9],[47.6,47.95]];
+function gauges(t){if(t<14.1||t>18.5)return'';const a=Math.min(ramp(t,14.2,14.6),1-ramp(t,18.2,18.5));const f=ease(ramp(t,14.4,16.2));
+ const bar=(lbl,val,col,y)=>`<div style="position:absolute;left:70px;right:70px;top:${y}px;opacity:${a}"><div style="font:700 22px Man;color:#fff;display:flex;justify-content:space-between"><span>${lbl}</span><span style="color:${col}">~${(val*f).toFixed(0)} g salt / kg</span></div>
+ <div style="height:16px;border-radius:9px;background:rgba(255,255,255,.12);margin-top:10px;overflow:hidden"><div style="height:100%;width:${(val/40*100*f).toFixed(1)}%;background:${col};border-radius:9px"></div></div></div>`;
+ return `<div style="position:absolute;left:40px;right:40px;top:920px;height:230px;border-radius:18px;background:rgba(3,12,18,.78);border:1.5px solid rgba(255,255,255,.15);opacity:${a}"></div>`+bar('Atlantic',36,'#4fb4e0',950)+bar('Mediterranean',38,'#ffc979',1040);}
+
+window.render=(t,ta,hold)=>{ta=(ta===undefined)?t:ta;
+ bg.uniforms.t.value=ta;WU.uT.value=ta;BU.uT.value=ta;SU.uT.value=ta;star.rotation.y=Math.sin(ta*.4)*.22;star2.rotation.y=-Math.sin(ta*.3)*.15;gold.position.y=((ta*.15)%2)-1;
+ if(t<18.6){
+  show(map);setBg('#7fb7d6','#1d4f6e');scene.fog=null;
+  WU.uHiA.value=t>3.7&&t<6?Math.sin(Math.PI*ramp(t,3.7,6)):0;WU.uHiM.value=t>5.9&&t<8.1?Math.sin(Math.PI*ramp(t,5.9,8.1)):0;
+  WU.uSalt.value=ease(ramp(t,11,13.5))*(1-ramp(t,18,18.6));
+  sunG.visible=t>8.2;sunG.position.set(9,lerp(4,8,ease(ramp(t,8.2,10))),-12);sunHalo.lookAt(cam.position);
+  vap.visible=t>8.6&&t<14.2;const vp=vg.attributes.position;
+  for(let i=0;i<NV;i++){const y=((vbase[i*3+1]+t*.35)%1);vp.setXYZ(i,vbase[i*3]+.3*Math.sin(t+i),.1+y*5,vbase[i*3+2]);}vp.needsUpdate=true;
+  vap.material.opacity=.7*Math.min(ramp(t,8.6,9.4),1-ramp(t,13.6,14.2));
+  camKeys(cam,[[0,[0,34,26],[0,0,0]],[3.4,[-1,16,19],[0,0,-.5]],[5.8,[-2,15,18],[-1,0,-.5]],[8.1,[2,15,18],[1,0,-.5]],[10,[10,7,13],[9,1,-3]],[13.8,[11,6,11],[9,1,-3]],[18.6,[4,12,17],[3,0,-1]]],t);
+ } else if(t<33.3){
+  show(block);setBg('#0b2a3a','#03090f');BU.uGlow.value=Math.sin(Math.PI*ramp(t,29,33))*1.;BU.uGold.value=0;
+  const fp=pg.attributes.position;const k=ease(ramp(t,18.8,20));
+  for(let i=0;i<NP;i++){const top=pb[i*4+2]>.5,sp=pb[i*4+3];let u=pb[i*4]+(top?1:-1)*t*.07*sp;u=((u%1)+1)%1;
+   const vis=top?ramp(t,25.4,26.2)+ramp(t,19.2,19.8)*.35:ramp(t,22.8,23.6);fp.setXYZ(i,-bw/2+.1+u*(bw-.2),pb[i*4+1]+.04*Math.sin(u*12+i),bd/2+.02+(vis>0?0:100));}
+  flow.material.opacity=.95;fp.needsUpdate=true;
+  block.position.y=lerp(-3,0,k);
+  camKeys(cam,[[18.6,[11,8,15],[0,-1.4,0]],[21,[9.5,7.4,13.5],[0,-1.2,0]],[28.6,[8.5,6.6,12.6],[0,-1.3,0]],[33.3,[6.5,4.5,10.5],[0,-1.6,0]]],t);
+ } else if(t<42.7){
+  show(slab);setBg('#0b2a3a','#03090f');SU.uReach.value=ease(ramp(t,33.6,42.2));
+  camKeys(cam,[[33.3,[5,1.2,13],[5,-.1,0]],[36,[4,1.2,13.5],[3,-.1,0]],[42.7,[-1.5,1.6,17.5],[-1,-.1,0]]],t);
+ } else if(t<47.95){
+  show(star,star2,gold);setBg('#162036','#04060c');const k=ease(ramp(t,42.8,44));star.scale.setScalar(lerp(.5,1,k));star.position.set(0,-1.4,0);star2.position.set(0,-1.4,-.5);
+  camKeys(cam,[[42.7,[0,0,16],[0,-.8,0]],[48,[0,0,12.5],[0,-.8,0]]],t);
+ } else if(t<51.8){
+  show(map);setBg('#7fb7d6','#1d4f6e');sunG.visible=false;vap.visible=false;WU.uSalt.value=0;WU.uHiA.value=.5+.5*Math.sin(ta*2.);WU.uHiM.value=.5+.5*Math.sin(ta*2.+3.14);
+  camKeys(cam,[[47.95,[0,40,6],[0,0,-1]],[51.8,[0,34,5],[0,0,-1]]],t);
+ } else {
+  show(block,gold,star2);setBg('#162036','#04060c');BU.uGold.value=ease(ramp(t,51.9,53));BU.uGlow.value=ramp(t,51.9,53)*.9;star2.position.set(0,-3,-6);
+  const fp=pg.attributes.position;for(let i=0;i<NP;i++){const top=pb[i*4+2]>.5,sp=pb[i*4+3];let u=pb[i*4]+(top?1:-1)*ta*.07*sp;u=((u%1)+1)%1;fp.setXYZ(i,-bw/2+.1+u*(bw-.2),pb[i*4+1]+.04*Math.sin(u*12+i),bd/2+.02);}fp.needsUpdate=true;
+  block.position.y=0;
+  camKeys(cam,[[48,[13,7.5,19],[0,1.6,0]],[55.8,[11.5,6.5,17],[0,1.4,0]],[58,[13,7,19],[0,.2,0]]],t);
+ }
+ renderer.render(scene,cam);
+ if(hold){const a=Math.min(ramp(hold.p,0,.45),1-ramp(hold.p,hold.dur-.35,hold.dur));
+  overlay(t,{tags,caps:[],ars:[],labels:[],handle:HANDLE,fades:[],extra:()=>`<div class="ar" style="top:300px;opacity:${a};transform:scale(${.95+.05*ease(ramp(hold.p,0,1))})">${hold.ar}</div>
+  <div class="en" style="top:455px;opacity:${a}">${hold.en}</div>
+  <div class="en" style="top:580px;opacity:${a*.85};font:500 20px Mono;letter-spacing:3px;color:#8fe6dc">${hold.ref}</div>
+  <div class="ref" style="opacity:${a}">Recitation: Mishary Alafasy · Translation: Saheeh International</div>`});return;}
+ overlay(t,{tags,caps,ars,labels,handle:HANDLE,fades,extra:t=>{let s=gauges(t);
+  if(t>48&&t<55.8)s+=`<div class="ref" style="opacity:${Math.min(ramp(t,48.2,48.7),1-ramp(t,55.5,55.8))}">Translation: Saheeh International</div>`;
+  if(t>57.9)s+=outroHTML(t,57.9,'The universe<br>is expanding','Surah Adh-Dhariyat 51:47',HANDLE);return s;}});
+};
+window.T_END=T_END;window.ARS=ars;
+loadFonts().then(()=>{window.render(0);window.READY=true;});
+</script></body></html>

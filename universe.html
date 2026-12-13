@@ -1,0 +1,144 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"></head><body>
+<script type="importmap">{"imports":{"three":"./node_modules/three/build/three.module.js"}}</script>
+<script type="module">
+import {THREE,renderer,NOISE,makeBg,overlay,camKeys,ramp,ease,lerp,clamp,starPoints,mihrab,outroHTML,loadFonts} from './common.js';
+const HANDLE='@dhikr.motion';const T_END=62;
+const scene=new THREE.Scene();const bg=makeBg(scene);
+const cam=new THREE.PerspectiveCamera(40,720/1280,.1,600);
+const setBg=(a,b)=>{bg.uniforms.c1.value.set(a);bg.uniforms.c2.value.set(b);};
+let seed=7;const rnd=()=>{seed=(seed*16807)%2147483647;return seed/2147483647;};
+
+// ---- galaxy builder ----
+function makeGalaxy(n=1500,R=1,c1=0xfff0d0,c2=0x7fb8ff,arms=2,flat=.08){
+ const g=new THREE.BufferGeometry(),pos=[],col=[];const A=new THREE.Color(c1),B=new THREE.Color(c2),c=new THREE.Color();
+ for(let i=0;i<n;i++){const r=Math.pow(rnd(),1.6)*R;const arm=Math.floor(rnd()*arms);const a=arm*Math.PI*2/arms+r*3.2/R*2.2+(rnd()-.5)*.6*(1-r/R*.5);
+  const sc=(rnd()-.5)*.25*R*(1-r/R);pos.push(Math.cos(a)*r+sc,(rnd()-.5)*flat*R*(1.2-r/R),Math.sin(a)*r+sc);
+  c.lerpColors(A,B,clamp(r/R*1.3));col.push(c.r,c.g,c.b);}
+ g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.setAttribute('color',new THREE.Float32BufferAttribute(col,3));
+ const m=new THREE.PointsMaterial({size:.028*R,vertexColors:true,transparent:true,opacity:.95,blending:THREE.AdditiveBlending,depthWrite:false});
+ const p=new THREE.Points(g,m);const grp=new THREE.Group();grp.add(p);
+ const core=new THREE.Mesh(new THREE.PlaneGeometry(R*.9,R*.9),new THREE.ShaderMaterial({transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,uniforms:{tint:{value:new THREE.Color(1,.9,.7)}},
+  vertexShader:`varying vec2 v;void main(){v=uv;gl_Position=projectionMatrix*(modelViewMatrix*vec4(0.,0.,0.,1.)+vec4(position.xy,0.,0.));}`,
+  fragmentShader:`uniform vec3 tint;varying vec2 v;void main(){float d=distance(v,vec2(.5));gl_FragColor=vec4(tint*pow(max(0.,1.-d*2.),3.)*1.2,1.);}`}));
+ grp.add(core);grp.userData={pts:p,core};return grp;}
+function tintGal(g,c){g.userData.pts.material.color.copy(c);g.userData.core.material.uniforms.tint.value.copy(c).multiplyScalar(1);}
+
+// ---- FIELD: many galaxies in a sphere, positions scaled by a(t) ----
+const field=new THREE.Group();scene.add(field);const fg=[];
+for(let i=0;i<70;i++){const R=.5+rnd()*1.1;const hue=rnd();const g=makeGalaxy(380,R,hue<.5?0xfff0d0:0xffe2b8,hue<.5?0x7fb8ff:0xb89cff,2+Math.floor(rnd()*2));
+ const v=new THREE.Vector3(rnd()-.5,rnd()-.5,rnd()-.5).normalize().multiplyScalar(6+rnd()*34);g.userData.base=v;g.rotation.set(rnd()*3,rnd()*3,rnd()*3);field.add(g);fg.push(g);}
+// ---- PAIR scene: 3 big galaxies with lines ----
+const pair=new THREE.Group();scene.add(pair);
+const big=[makeGalaxy(2600,2.2,0xfff3d6,0x6fa8ff,2),makeGalaxy(2000,1.7,0xffe6c0,0xa48cff,3),makeGalaxy(1800,1.5,0xfff0d0,0x7fd0ff,2)];
+const bigBase=[new THREE.Vector3(0,-2.6,0),new THREE.Vector3(-2.6,2.2,-2),new THREE.Vector3(2.8,1.4,-1)];
+big.forEach((g,i)=>{g.rotation.set(1.1+i*.3,i,.3*i);pair.add(g);});
+const lineMat=new THREE.LineDashedMaterial({color:0x8fe6dc,dashSize:.25,gapSize:.15,transparent:true,opacity:.8});
+const lines=[0,1,2].map(()=>{const l=new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(),new THREE.Vector3(1,0,0)]),lineMat);pair.add(l);return l;});
+// ---- RED scene: one galaxy receding ----
+const red=makeGalaxy(3000,2.4,0xfff3d6,0x6fa8ff,2);red.rotation.set(1.2,0,.2);scene.add(red);
+// ---- HUBBLE row ----
+const row=new THREE.Group();scene.add(row);const rowG=[],arrows=[];
+const us=makeGalaxy(1400,1.2,0xffe9c4,0x6fa8ff,2);us.rotation.x=1.3;us.position.set(0,-4.2,0);row.add(us);
+for(let i=0;i<4;i++){const g=makeGalaxy(700,.75,0xfff0d0,0x8fb8ff,2);g.rotation.set(1.2,i,0);g.position.set(0,-1.6+i*2.3,0);row.add(g);rowG.push(g);
+ const a=new THREE.ArrowHelper(new THREE.Vector3(0,1,0),new THREE.Vector3(1.05,-1.9+i*2.3,0),1,0xffcb7d,.25,.18);row.add(a);arrows.push(a);}
+// ---- SPHERE ----
+const sph=new THREE.Group();scene.add(sph);
+sph.add(new THREE.LineSegments(new THREE.WireframeGeometry(new THREE.IcosahedronGeometry(1,4)),new THREE.LineBasicMaterial({color:0x8fe6dc,transparent:true,opacity:.22})));
+{const g=new THREE.BufferGeometry(),p=[];for(let i=0;i<260;i++){const v=new THREE.Vector3(rnd()-.5,rnd()-.5,rnd()-.5).normalize().multiplyScalar(1.005);p.push(v.x,v.y,v.z);}
+ g.setAttribute('position',new THREE.Float32BufferAttribute(p,3));sph.add(new THREE.Points(g,new THREE.PointsMaterial({color:0xffe2b8,size:.035,transparent:true,blending:THREE.AdditiveBlending,depthWrite:false})));}
+// ---- CONE (cosmic history) along x ----
+const cone=new THREE.Group();scene.add(cone);
+const rOf=x=>.15+1.6*Math.pow(x/20,.55)+2.6*Math.pow(Math.max(0,(x-13)/7),2);
+{const pts=[];for(let i=0;i<=80;i++){const x=i/80*20;pts.push(new THREE.Vector2(rOf(x),x));}
+ const lg=new THREE.LatheGeometry(pts,64);lg.rotateZ(-Math.PI/2);
+ cone.add(new THREE.Mesh(lg,new THREE.ShaderMaterial({transparent:true,side:THREE.DoubleSide,depthWrite:false,blending:THREE.AdditiveBlending,uniforms:{uR:{value:1}},
+  vertexShader:`varying vec3 lp;void main(){lp=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+  fragmentShader:`uniform float uR;varying vec3 lp;void main(){float x=lp.x/20.;if(x>uR)discard;vec3 c=mix(vec3(1.,.85,.5),vec3(.35,.6,1.),smoothstep(0.,.7,x));c=mix(c,vec3(1.,.55,.35),smoothstep(.7,1.,x));
+   float ring=smoothstep(.92,1.,fract(lp.x*1.2));float a=.08+ring*.25;gl_FragColor=vec4(c*a,1.);}`})));
+ const g=new THREE.BufferGeometry(),p=[];for(let i=0;i<1500;i++){const x=Math.pow(rnd(),.7)*20;const r=rOf(x)*Math.sqrt(rnd())*.92;const a=rnd()*6.283;p.push(x,Math.cos(a)*r,Math.sin(a)*r);}
+ g.setAttribute('position',new THREE.Float32BufferAttribute(p,3));
+ cone.userData.pts=new THREE.Points(g,new THREE.ShaderMaterial({transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,uniforms:{uR:{value:1}},
+  vertexShader:`varying float x;void main(){x=position.x/20.;vec4 mv=modelViewMatrix*vec4(position,1.);gl_PointSize=3.;gl_Position=projectionMatrix*mv;}`,
+  fragmentShader:`uniform float uR;varying float x;void main(){if(x>uR)discard;gl_FragColor=vec4(mix(vec3(1.,.9,.7),vec3(.7,.85,1.),x),1.);}`}));
+ cone.add(cone.userData.pts);
+ const bb=new THREE.Mesh(new THREE.SphereGeometry(.22,24,12),new THREE.MeshBasicMaterial({color:0xfff2c0}));cone.add(bb);}
+const coneO=new THREE.Group();scene.remove(cone);coneO.add(cone);coneO.rotation.z=Math.PI/2;cone.position.x=-10;scene.add(coneO);
+// ---- QURAN ----
+const arch=mihrab(1.25);scene.add(arch);const arch2=mihrab(2.3,0x8fe6dc,.22);scene.add(arch2);
+const gold=starPoints(180,[7,12,4],0xffcb7d,.045);scene.add(gold);
+const all=[field,pair,red,row,sph,coneO,arch,arch2,gold];function show(...o){all.forEach(x=>x.visible=o.includes(x));}
+
+const tags=[[0,9.45,'03 · right now'],[9.45,17.25,'the old idea'],[17.25,28.35,'the discovery'],[28.35,35.85,"Hubble's law"],[35.85,41.65,'1998'],[41.65,46.52,'1,400 years ago'],[46.52,51.95,'the word'],[51.95,58.3,'still growing']];
+const caps=[[0,2.3,'The universe is','getting *bigger.*'],[2.4,3.55,'','*Right now.*'],[3.6,9.4,'Every second, galaxies drift','further *apart.*'],
+[9.5,14.25,'For centuries, people believed','the universe was *fixed.*'],[14.3,17.25,'Even Einstein first pictured it','as *static.*'],
+[17.3,22.85,'Then in the 1920s, Lemaître and Hubble','found something *shocking.*'],[22.9,28.3,'Light from distant galaxies was','stretched toward *red.*'],
+[28.35,31.75,'The farther the galaxy,','the *faster* it moves away.'],[31.9,35.85,"The universe wasn't standing still.",'It was *expanding.*'],
+[35.9,41.65,'In 1998, astronomers found the expansion','is *speeding up.*'],[41.7,46.5,'Over 1,400 years ago, the Quran','said this about *the heaven:*'],
+[52.1,55.95,'A universe still being built.','Still *growing.*'],[56.0,58.3,'','And Allah knows *best.*']];
+const ars=[[-9,-8,'وَالسَّمَاءَ بَنَيْنَاهَا بِأَيْدٍ وَإِنَّا لَمُوسِعُونَ','"And the heaven We constructed with strength, and indeed, We are [its] <em>expander.</em>"',260]];
+const labels=[[4.5,9.3,'Distance keeps growing',150,1060,'#8fe6dc'],[14.6,17.2,'1917 · Einstein: a static universe',90,1060,'#b3b3b3'],
+[19.6,22.8,'1927 · Georges Lemaître',60,1000,'#ffcb7d'],[20.6,22.8,'1929 · Edwin Hubble',330,1060,'#8fe6dc'],
+[29.2,31.7,'Us',470,1100,'#ffe2b8'],[29.6,31.7,'Farther = faster',400,330,'#ffcb7d'],
+[37.2,41.6,'Big Bang · 13.8 billion years ago',150,1110,'#fff2c0'],[38.6,41.6,'Today · speeding up',230,270,'#ff9a70']];
+const fades=[[9.25,9.65],[17.1,17.45],[28.2,28.5],[31.65,31.95],[35.7,36.0],[41.5,41.8],[46.53,46.8]];
+function spectrum(t){if(t<23||t>28.3)return'';const a=Math.min(ramp(t,23,23.4),1-ramp(t,28,28.3));const sh=ease(ramp(t,24.6,26.4))*60;
+ const ls=[18,31,52,63,80];const bar=(y,lbl,s)=>`<div style="position:absolute;left:60px;right:60px;top:${y}px;opacity:${a}"><div style="font:700 19px Man;color:rgba(255,255,255,.8);margin-bottom:8px">${lbl}</div>
+ <div style="position:relative;height:46px;border-radius:8px;overflow:hidden;background:linear-gradient(90deg,#5a2ca8,#2f5cff,#18b6e0,#3ad36a,#f2e23a,#ff9a2a,#e02a2a)">${ls.map(l=>`<div style="position:absolute;top:0;bottom:0;width:5px;background:#05070b;left:calc(${l}% + ${s}px)"></div>`).join('')}</div></div>`;
+ return `<div style="position:absolute;left:36px;right:36px;top:880px;height:250px;border-radius:18px;background:rgba(3,10,16,.8);border:1.5px solid rgba(255,255,255,.14);opacity:${a}"></div>`+bar(905,'Lab light',0)+bar(1010,'Distant galaxy → shifted to red',sh);}
+function word(t){if(t<46.6||t>51.95)return'';const a=Math.min(ramp(t,46.7,47.2),1-ramp(t,51.6,51.95));const r=ease(ramp(t,48.9,49.8));
+ return `<div style="position:absolute;top:270px;left:0;right:0;text-align:center;opacity:${a}">
+ <div style="font:700 104px Amiri;color:#ffe3ad;direction:rtl;text-shadow:0 0 30px rgba(255,190,90,.4)">لَمُوسِعُونَ</div>
+ <div style="font:500 26px Man;color:rgba(255,255,255,.7);margin-top:4px">la-mūsiʿūn</div>
+ <div style="margin-top:40px;opacity:${r};transform:translateY(${(1-r)*14}px)"><div style="font:700 70px Amiri;color:#8fe6dc;direction:rtl;letter-spacing:22px">و س ع</div>
+ <div style="font:800 40px Man;color:#fff;margin-top:6px">to widen · to make <span style="color:#ffcb7d">vast</span></div></div></div>`;}
+
+window.render=(t,ta,hold)=>{ta=(ta===undefined)?t:ta;
+ bg.uniforms.t.value=ta;arch.rotation.y=Math.sin(ta*.4)*.22;arch2.rotation.y=-Math.sin(ta*.3)*.15;gold.position.y=((ta*.15)%2)-1;
+ setBg('#0a1830','#020509');
+ if(t<3.6||(t>=46.52&&t<51.95)||t>=51.95){ // FIELD (hook, verse word, ending)
+  show(field,...(t>=46.52&&t<51.95?[gold]:[]));fg.forEach(g=>tintGal(g,new THREE.Color(1,1,1)));
+  let a;if(t<3.6)a=lerp(.35,1.05,ease(ramp(t,0,3.5)));else if(t<51.95)a=1+.03*(ta-46.5);else a=1.1+.12*(t-51.95);
+  fg.forEach((g,i)=>{g.position.copy(g.userData.base).multiplyScalar(a);g.rotation.y+=0;g.rotation.y=ta*.05+i;});
+  if(t<3.6)camKeys(cam,[[0,[0,2,40],[0,0,0]],[3.6,[0,2,58],[0,0,0]]],t);
+  else if(t<51.95)camKeys(cam,[[46.5,[0,4,72],[0,0,0]],[51.95,[0,4,66],[0,0,0]]],t);
+  else camKeys(cam,[[51.95,[0,2,22],[0,0,0]],[58,[0,10,95],[0,0,0]],[62,[0,12,110],[0,0,0]]],t);
+ } else if(t<9.45){ // PAIR
+  show(pair);const a=1+.35*ease(ramp(t,3.7,9.3));
+  big.forEach((g,i)=>{g.position.copy(bigBase[i]).multiplyScalar(a);g.rotation.y=ta*.08+i;});
+  [[0,1],[0,2],[1,2]].forEach(([i,j],k)=>{lines[k].geometry.setFromPoints([big[i].position,big[j].position]);lines[k].computeLineDistances();});
+  lineMat.opacity=.8*ramp(t,4.3,4.9);
+  camKeys(cam,[[3.6,[0,0,13],[0,0,0]],[9.45,[0,0,16],[0,0,0]]],t);
+ } else if(t<17.25){ // STATIC: field frozen, desaturated
+  show(field);fg.forEach((g,i)=>{g.position.copy(g.userData.base);g.rotation.y=i;tintGal(g,new THREE.Color(.55,.55,.6));});
+  camKeys(cam,[[9.45,[0,0,50],[0,0,0]],[17.25,[0,0,47],[0,0,0]]],t);setBg('#141821','#040507');
+ } else if(t<28.35){ // RED
+  show(red);fg.forEach(g=>tintGal(g,new THREE.Color(1,1,1)));
+  const k=ease(ramp(t,23,28.2));red.position.set(0,lerp(-.5,0,k),lerp(0,-9,k));red.rotation.y=ta*.06;
+  tintGal(red,new THREE.Color(1,lerp(1,.45,ease(ramp(t,24.6,26.4))),lerp(1,.3,ease(ramp(t,24.6,26.4)))));
+  camKeys(cam,[[17.25,[0,3,11],[0,-1,0]],[22.9,[0,2.5,9.5],[0,-.6,0]],[28.35,[0,2.5,10],[0,-.2,-4]]],t);
+ } else if(t<31.85){ // HUBBLE
+  show(row);const k=ease(ramp(t,28.6,30.6));
+  arrows.forEach((a,i)=>{const L=Math.max(.3,(.5+i*.7)*k);a.setLength(L,.25,.18);});
+  rowG.forEach((g,i)=>{g.position.y=-1.6+i*2.3+(.5+i*.7)*k*.35;arrows[i].position.y=-1.9+i*2.3+(.5+i*.7)*k*.35;g.rotation.y=ta*.1+i;});us.rotation.y=ta*.06;
+  camKeys(cam,[[28.35,[0,0,23],[0,1.4,0]],[31.85,[0,0,22],[0,1.4,0]]],t);
+ } else if(t<35.85){ // SPHERE
+  show(sph);const s=lerp(1.6,4.2,ease(ramp(t,32,35.8)));sph.scale.setScalar(s);sph.rotation.y=ta*.15;sph.rotation.x=.3;
+  camKeys(cam,[[31.85,[0,0,15],[0,-.6,0]],[35.85,[0,0,16],[0,-.6,0]]],t);
+ } else if(t<41.65){ // CONE
+  show(coneO);const r=ease(ramp(t,36,40.5));cone.children[0].material.uniforms.uR.value=r;cone.userData.pts.material.uniforms.uR.value=r;cone.rotation.x=ta*.1;
+  camKeys(cam,[[35.85,[3,-3,30],[0,1,0]],[41.65,[0,-1,33],[0,1.2,0]]],t);
+ } else { // QURAN
+  show(arch,arch2,gold);const k=ease(ramp(t,41.8,43));arch.scale.setScalar(lerp(.7,1,k));arch.position.set(0,-1.4,0);arch2.position.set(0,-1.4,-.5);
+  camKeys(cam,[[41.65,[0,0,16],[0,-.8,0]],[46.5,[0,0,12.5],[0,-.8,0]]],t);
+ }
+ renderer.render(scene,cam);
+ if(hold){const a=Math.min(ramp(hold.p,0,.45),1-ramp(hold.p,hold.dur-.35,hold.dur));
+  overlay(t,{tags:[[0,99,'Surah Adh-Dhariyat 51:47']],caps:[],ars:[],labels:[],handle:HANDLE,fades:[],extra:()=>`<div class="ar" style="top:250px;opacity:${a};font-size:58px;transform:scale(${.95+.05*ease(ramp(hold.p,0,1))})">${hold.ar}</div>
+  <div class="en" style="top:500px;opacity:${a}">${hold.en}</div>
+  <div class="en" style="top:640px;opacity:${a*.85};font:500 20px Mono;letter-spacing:3px;color:#8fe6dc">${hold.ref}</div>
+  <div class="ref" style="opacity:${a}">Recitation: Mishary Alafasy · Translation: Saheeh International</div>`});return;}
+ overlay(t,{tags,caps,ars:[],labels,handle:HANDLE,fades,extra:t=>spectrum(t)+word(t)+(t>58.3?outroHTML(t,58.3,'The bee is<br>a "she"','Surah An-Nahl 16:68–69',HANDLE):'')});
+};
+window.T_END=T_END;window.ARS=ars;
+loadFonts().then(()=>{window.render(0);window.READY=true;});
+</script></body></html>
