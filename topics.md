@@ -3,7 +3,7 @@
 | # | slug | topic | verse(s) | hook idea | status |
 |---|------|-------|----------|-----------|--------|
 | 1 | fingerprints | Unique fingerprints | 75:3–4 | "Look at your fingertip." | posted by Ahmad |
-| 2 | two-seas | Gibraltar two-layer exchange | 55:19–20 | "Two seas meet but don't mix." | drafted 2026-12-16 |
+| 2 | two-seas | Gibraltar two-layer exchange | 55:19–20 | "Two seas meet but don't mix." | dropped (Ahmad didn't like it) |
 | 3 | expanding-universe | Expanding universe | 51:47 | "The universe is getting bigger. Right now." | posted by Ahmad |
 | 4 | female-bee | Worker bees are female; feminine verbs اتَّخِذِي / كُلِي | 16:68 (+ start of 16:69 if short enough; 16:69 full = 33s, too long) | "Every drop of honey you've ever tasted… was made by a she." (then: the Quran called the bee "she") | todo |
 | E1 | heard-before-saw | Hearing works in the womb before sight; Quran lists hearing before sight | 16:78 | "Before you ever saw your mother… you heard her." | todo |
