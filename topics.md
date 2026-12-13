@@ -2,10 +2,16 @@
 
 | # | slug | topic | verse(s) | hook idea | status |
 |---|------|-------|----------|-----------|--------|
-| 1 | fingerprints | Unique fingerprints | 75:3–4 | "Look at your fingertip." | drafted 2026-12-14 |
+| 1 | fingerprints | Unique fingerprints | 75:3–4 | "Look at your fingertip." | posted by Ahmad |
 | 2 | two-seas | Gibraltar two-layer exchange | 55:19–20 | "Two seas meet but don't mix." | drafted 2026-12-16 |
-| 3 | expanding-universe | Expanding universe | 51:47 | "The universe is getting bigger. Right now." | drafted 2026-12-18 |
+| 3 | expanding-universe | Expanding universe | 51:47 | "The universe is getting bigger. Right now." | posted by Ahmad |
 | 4 | female-bee | Worker bees are female; feminine verbs اتَّخِذِي / كُلِي | 16:68 (+ start of 16:69 if short enough; 16:69 full = 33s, too long) | "The Quran called the bee a 'she'." | todo |
+| E1 | heard-before-saw | Hearing works in the womb before sight; Quran lists hearing before sight | 16:78 | "Before you ever saw your mother… you heard her." | todo |
+| E2 | three-darknesses | Baby held in 3 layers (abdominal wall, uterine wall, amniotic sac) — present as one scholarly reading | 39:6 | "You were once held in three layers of darkness." | todo |
+| E3 | sleep-minor-death | Sleep: consciousness switches off; Allah takes souls in sleep and returns them | 39:42 | "Every night, you leave… and you're sent back." | todo |
+| E4 | heart-brain | The heart has its own network of ~40,000 neurons (verify figure) — careful framing | 22:46 | "Your heart has a mind of its own." | todo |
+| E5 | dying-sun | The Sun will run out of fuel in ~5 billion years | 81:1 / 36:38 | "One day, the Sun will go dark." | todo |
+| E6 | night-cover | Darkness triggers melatonin; the body is built to rest at night | 78:10–11 | "The night was made to cover you." | todo |
 | 5 | deep-sea-darkness | Light fading layer by layer + internal waves | 24:40 | "There are waves at the bottom of the ocean no one can see." | todo |
 | 6 | mountain-roots | Mountains have deep roots (isostasy) | 78:6–7 | "Mountains are bigger underground than above." | todo |
 | 7 | skin-pain | Pain nerves are in the skin; deep burns can hurt less | 4:56 | "Why do the worst burns hurt the least?" | todo |
