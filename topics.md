@@ -5,7 +5,7 @@
 | 1 | fingerprints | Unique fingerprints | 75:3–4 | "Look at your fingertip." | posted by Ahmad |
 | 2 | two-seas | Gibraltar two-layer exchange | 55:19–20 | "Two seas meet but don't mix." | dropped (Ahmad didn't like it) |
 | 3 | expanding-universe | Expanding universe | 51:47 | "The universe is getting bigger. Right now." | posted by Ahmad |
-| 4 | female-bee | Worker bees are female; feminine verbs اتَّخِذِي / كُلِي | 16:68 (+ start of 16:69 if short enough; 16:69 full = 33s, too long) | "Every drop of honey you've ever tasted… was made by a she." (then: the Quran called the bee "she") | todo |
+| 4 | female-bee | Worker bees are female; feminine verbs اتَّخِذِي / كُلِي | 16:68 (+ start of 16:69 if short enough; 16:69 full = 33s, too long) | "Every drop of honey you've ever tasted… was made by a she." (then: the Quran called the bee "she") | drafted 2026-12-14 |
 | 5 | deep-sea-darkness | Light fading layer by layer + internal waves | 24:40 | "There's a place in the ocean so dark, you can't see your own hand… and it's still not the darkest place a person can be." (verse context: darkness of being without Allah's light) | todo |
 | 6 | mountain-roots | Mountains have deep roots (isostasy) | 78:6–7 | "You've only ever seen the smallest part of a mountain… like people, what holds them up is hidden." (roots go deep below) | todo |
 | E3 | sleep-minor-death | Sleep: consciousness switches off; Allah takes souls in sleep and returns them | 39:42 | "Every night, you leave… and you're sent back." | scheduled 2026-12-13 7:30pm (posted early) |

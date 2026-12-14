@@ -1,0 +1,185 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"></head><body>
+<script type="importmap">{"imports":{"three":"./node_modules/three/build/three.module.js"}}</script>
+<script type="module">
+import {THREE,renderer,makeBg,overlay,ov,camKeys,ramp,ease,lerp,clamp,starPoints,mihrab,outroHTML,loadFonts} from './common.js';
+const grad=document.createElement('div');grad.style.cssText='position:absolute;left:0;right:0;top:0;height:460px;background:linear-gradient(rgba(0,0,0,.72),rgba(0,0,0,.45) 55%,rgba(0,0,0,0));pointer-events:none';document.body.insertBefore(grad,ov);
+const HANDLE='@dhikr.motion';const T_END=53.8;
+const scene=new THREE.Scene();const bg=makeBg(scene);
+const cam=new THREE.PerspectiveCamera(40,720/1280,.05,300);
+const setBg=(a,b)=>{bg.uniforms.c1.value.set(a);bg.uniforms.c2.value.set(b);};
+let seed=7;const rnd=()=>{seed=(seed*16807)%2147483647;return seed/2147483647;};
+const add=(o)=>{scene.add(o);return o;};
+scene.add(new THREE.HemisphereLight(0xfff1d6,0x1a1208,.9));
+const sun=new THREE.DirectionalLight(0xffffff,2.2);sun.position.set(3,5,6);scene.add(sun);
+const rim=new THREE.DirectionalLight(0xffc46b,1.2);rim.position.set(-4,2,-5);scene.add(rim);
+
+// ---------- honeycomb (cells along z; interior inset +0.02 in front of wax face: no coplanar faces) ----------
+const R=.5,DEP=.6;const cellPos=[];
+for(let q=-6;q<=6;q++)for(let r=-9;r<=9;r++){const x=q*R*1.5,y=(r+(q&1?.5:0))*R*Math.sqrt(3);if(x*x/30+y*y/52<1)cellPos.push([x,y]);}
+const waxG=new THREE.CylinderGeometry(R*.97,R*.97,DEP,6);waxG.rotateX(Math.PI/2);waxG.rotateZ(Math.PI/6);
+const inG=new THREE.CylinderGeometry(R*.8,R*.8,DEP,6);inG.rotateX(Math.PI/2);inG.rotateZ(Math.PI/6);
+const comb=new THREE.Group();add(comb);
+const wax=new THREE.InstancedMesh(waxG,new THREE.MeshStandardMaterial({color:0xa86c1c,roughness:.55,metalness:0}),cellPos.length);
+const cells=new THREE.InstancedMesh(inG,new THREE.MeshStandardMaterial({color:0xffffff,roughness:.25,emissive:0x5a2a00,emissiveIntensity:.35}),cellPos.length);
+const M=new THREE.Matrix4();const cellRand=cellPos.map(()=>rnd());
+cellPos.forEach((p,i)=>{M.makeTranslation(p[0],p[1],0);wax.setMatrixAt(i,M);M.makeTranslation(p[0],p[1],.02);cells.setMatrixAt(i,M);cells.setColorAt(i,new THREE.Color(0x4a2a08));});
+comb.add(wax,cells);
+const C_EMPTY=new THREE.Color(0x3e2406),C_HONEY=new THREE.Color(0xd98a12),C_CAP=new THREE.Color(0xcfae62),tmpC=new THREE.Color();
+// fill: 0..1 share of cells with honey (by random order); build: 0..1 share of cells existing (from center out)
+const cellD=cellPos.map(p=>Math.hypot(p[0]/5.5,p[1]/7.2));
+function setComb(fill,build=1,caps=0){const tmp=new THREE.Matrix4();
+ cellPos.forEach((p,i)=>{const k=clamp((build*1.15-cellD[i])/.15);const s=Math.max(.0001,k);
+  tmp.makeScale(s,s,s).setPosition(p[0],p[1],0);wax.setMatrixAt(i,tmp);tmp.makeScale(s,s,s).setPosition(p[0],p[1],.02*s);cells.setMatrixAt(i,tmp);
+  const h=clamp((fill-cellRand[i]*.9)/.1);tmpC.copy(C_EMPTY).lerp(C_HONEY,h);if(caps>0&&cellRand[i]<caps)tmpC.lerp(C_CAP,.85);cells.setColorAt(i,tmpC);});
+ wax.instanceMatrix.needsUpdate=cells.instanceMatrix.needsUpdate=true;cells.instanceColor.needsUpdate=true;}
+
+// honey drop
+const drop=add(new THREE.Mesh(new THREE.SphereGeometry(.42,40,24),new THREE.MeshPhysicalMaterial({color:0xffa31a,roughness:.08,transmission:.35,thickness:.6,emissive:0x7a3600,emissiveIntensity:.6,clearcoat:1})));
+{const p=drop.geometry.attributes.position;for(let i=0;i<p.count;i++){const y=p.getY(i);if(y>0)p.setY(i,y*(1+y*2.6));}p.needsUpdate=true;drop.geometry.computeVertexNormals();}
+
+// ---------- bee model (+x forward, +y up) ----------
+function stripeTex(drone){const c=document.createElement('canvas');c.width=64;c.height=256;const x=c.getContext('2d');
+ x.fillStyle=drone?'#b8862e':'#f2b632';x.fillRect(0,0,64,256);x.fillStyle='#1d1206';for(let k=0;k<5;k++)x.fillRect(0,40+k*42,64,drone?24:18);
+ const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;return t;}
+const TEX_W=stripeTex(false),TEX_D=stripeTex(true);
+function makeBee(kind='worker'){ // worker | queen | drone
+ const g=new THREE.Group();const drone=kind==='drone',queen=kind==='queen';
+ const fur=new THREE.MeshStandardMaterial({color:drone?0x6b4a22:0x8a5a1c,roughness:.9});
+ const thorax=new THREE.Mesh(new THREE.SphereGeometry(.3,24,16),fur);thorax.scale.set(1.05,1,1);g.add(thorax);
+ const abdMat=new THREE.MeshStandardMaterial({map:drone?TEX_D:TEX_W,roughness:.6,transparent:true});
+ const abd=new THREE.Mesh(new THREE.SphereGeometry(.3,28,20),abdMat);abd.rotation.z=Math.PI/2;abd.scale.set(1,queen?2.5:drone?1.9:1.65,1);abd.position.x=queen?-.98:drone?-.78:-.68;g.add(abd);
+ const head=new THREE.Mesh(new THREE.SphereGeometry(.22,24,16),new THREE.MeshStandardMaterial({color:0x24160a,roughness:.7}));head.position.x=.42;head.scale.set(.85,1,1.1);g.add(head);
+ const eyeM=new THREE.MeshStandardMaterial({color:0x0b0b10,roughness:.2,metalness:.3});
+ const er=drone?.17:.1;[-1,1].forEach(s=>{const e=new THREE.Mesh(new THREE.SphereGeometry(er,16,12),eyeM);e.position.set(drone?.47:.5,drone?.08:.03,s*(drone?.13:.15));e.scale.set(.7,1.2,.7);g.add(e);});
+ const lm=new THREE.LineBasicMaterial({color:0x1a1008});
+ [-1,1].forEach(s=>g.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(.58,.1,s*.06),new THREE.Vector3(.75,.32,s*.12),new THREE.Vector3(.92,.36,s*.2)]),lm)));
+ for(let k=-1;k<=1;k++)[-1,1].forEach(s=>g.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(k*.14,-.2,s*.12),new THREE.Vector3(k*.2,-.38,s*.32),new THREE.Vector3(k*.24-.05,-.6,s*.36)]),lm)));
+ const wm=new THREE.MeshStandardMaterial({color:0xdff3ff,transparent:true,opacity:.38,roughness:.1,side:THREE.DoubleSide,depthWrite:false});
+ const wings=[];[-1,1].forEach(s=>{const w=new THREE.Mesh(new THREE.CircleGeometry(.5,32),wm);w.geometry.translate(-.5,0,0);w.scale.set(1,.42,1);
+  const piv=new THREE.Group();piv.position.set(.05,.26,s*.12);w.rotation.x=-Math.PI/2;w.position.z=s*.001;piv.add(w);piv.userData.s=s;g.add(piv);wings.push(piv);});
+ g.userData={wings,abd,abdMat,kind};return g;}
+function flap(b,ta,speed=40){b.userData.wings.forEach(p=>{p.rotation.y=p.userData.s*(.35+.2*Math.sin(ta*speed));p.rotation.x=p.userData.s*(.25+.55*Math.sin(ta*speed))*-1;});}
+function fold(b){b.userData.wings.forEach(p=>{p.rotation.y=p.userData.s*.12;p.rotation.x=-p.userData.s*.08;});}
+
+const queen=add(makeBee('queen'));
+// ovaries inside queen abdomen (particles fully inside the ellipsoid)
+const ovP=[];[-1,1].forEach(s=>{for(let i=0;i<500;i++){const u=rnd();const x=-.45-u*1.05;const rr=.09*(1-Math.abs(u-.5))*(.4+rnd()*.6);const a=rnd()*6.283;ovP.push(x,.02+Math.cos(a)*rr,s*.11+Math.sin(a)*rr);}});
+const ovG=new THREE.BufferGeometry();ovG.setAttribute('position',new THREE.Float32BufferAttribute(ovP,3));
+const ovaries=new THREE.Points(ovG,new THREE.PointsMaterial({color:0xff7fa8,size:.035,transparent:true,opacity:1,blending:THREE.AdditiveBlending,depthWrite:false,depthTest:false}));queen.add(ovaries);
+// crown (lines)
+const crown=new THREE.Group();queen.add(crown);crown.position.set(.42,.34,0);
+const crownMat=new THREE.LineBasicMaterial({color:0xa9b0b8,transparent:true,toneMapped:false});
+{const N=10,pts=[],base=[];for(let i=0;i<=N*2;i++){const a=i/(N*2)*6.283;const up=i%2===0?.26:.1;pts.push(new THREE.Vector3(Math.cos(a)*.2,up,Math.sin(a)*.2));base.push(new THREE.Vector3(Math.cos(a)*.2,0,Math.sin(a)*.2));}
+ crown.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts),crownMat),new THREE.Line(new THREE.BufferGeometry().setFromPoints(base),crownMat));}
+// lens ring for "looked inside"
+const lensMat=new THREE.LineBasicMaterial({color:0x8fe6dc,transparent:true,toneMapped:false});
+const lens=add(new THREE.Group());{for(const r of [1,1.06]){const p=[];for(let k=0;k<=96;k++){const a=k/96*6.283;p.push(new THREE.Vector3(Math.cos(a)*r,Math.sin(a)*r,0));}lens.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(p),lensMat));}}
+
+const drone=add(makeBee('drone'));const hero=add(makeBee('worker'));
+// swarm: a few modelled bees + a particle cloud
+const swarm=[];for(let i=0;i<26;i++){const b=add(makeBee('worker'));b.scale.setScalar(.42);b.userData.r=[rnd(),rnd(),rnd(),rnd()];swarm.push(b);}
+const cloudP=[];for(let i=0;i<5000;i++){const a=rnd()*6.283,h=(rnd()-.5)*12,rr=4+rnd()*5;cloudP.push(Math.cos(a)*rr,h,Math.sin(a)*rr-2);}
+const cloudG=new THREE.BufferGeometry();cloudG.setAttribute('position',new THREE.Float32BufferAttribute(cloudP,3));
+const cloud=add(new THREE.Points(cloudG,new THREE.PointsMaterial({color:0xffc04a,size:.06,transparent:true,opacity:.75,depthWrite:false})));
+// flower
+const flower=new THREE.Group();add(flower);
+{const pm=new THREE.MeshStandardMaterial({color:0xf3f0ff,roughness:.6,side:THREE.DoubleSide});
+ for(let i=0;i<10;i++){const p=new THREE.Mesh(new THREE.SphereGeometry(.5,20,12),pm);p.scale.set(1,.06,.34);const a=i/10*6.283;p.position.set(Math.cos(a)*.62,-.04-(i%2)*.03,Math.sin(a)*.62);p.rotation.y=-a;flower.add(p);}
+ const c=new THREE.Mesh(new THREE.SphereGeometry(.34,24,16),new THREE.MeshStandardMaterial({color:0xffb400,roughness:.8,emissive:0x5a3000,emissiveIntensity:.4}));c.scale.y=.5;c.position.y=.06;flower.add(c);
+ const st=new THREE.Mesh(new THREE.CylinderGeometry(.05,.07,4,8),new THREE.MeshStandardMaterial({color:0x3f8a3a}));st.position.y=-2.1;flower.add(st);}
+// x marker for "no flowers" (lines)
+const noMark=new THREE.Group();add(noMark);{const m=new THREE.LineBasicMaterial({color:0xff6b6b,toneMapped:false});
+ noMark.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(-.5,-.5,0),new THREE.Vector3(.5,.5,0)]),m),new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(-.5,.5,0),new THREE.Vector3(.5,-.5,0)]),m));}
+// quran
+const arch=add(mihrab(1.25));const arch2=add(mihrab(2.3,0x8fe6dc,.22));const gold=add(starPoints(180,[7,12,4],0xffcb7d,.045));
+const dust=add(starPoints(400,[16,24,10],0xffe2a8,.04));
+
+const all=[comb,drop,queen,lens,drone,hero,...swarm,cloud,flower,noMark,arch,arch2,gold,dust];
+function show(...o){const f=o.flat();all.forEach(x=>x.visible=f.includes(x));}
+function flySwarm(ta,center,rad,scl=.42){swarm.forEach((b,i)=>{const r=b.userData.r;const a=ta*(.25+r[0]*.35)+r[1]*6.283;
+ const p=new THREE.Vector3(center[0]+Math.cos(a)*rad*(.5+r[2]),center[1]+(r[3]-.5)*rad*1.6+Math.sin(ta*1.3+i)*.2,center[2]+1.0+Math.abs(Math.sin(a))*rad*(.5+r[2])*.5);
+ b.position.copy(p);b.rotation.set(0,-a+(r[0]>.5?0:Math.PI),Math.sin(ta+i)*.2);b.scale.setScalar(scl);flap(b,ta+i);});}
+
+const tags=[[0,4.6,'04 · the honey'],[4.6,8.8,'the old idea'],[8.8,18.3,'the discovery'],[18.3,29.6,'the hive'],[29.6,35.5,'the drones'],[35.5,39.92,'1,400 years ago'],[39.92,44.7,'the word'],[44.7,50.1,'her home']];
+const caps=[[0,2.98,'Every drop of honey',"you've ever *tasted…*"],[3.05,4.55,'','was made by a *she.*'],
+[4.8,8.75,'For centuries, people called','the leader of the hive a *king.*'],
+[8.88,13.38,'Then, in the 1600s, a Dutch scientist,','*Jan Swammerdam,*'],[13.42,16.25,'looked inside…','and found *ovaries.*'],[16.38,18.3,'','The king was a *queen.*'],
+[18.45,19.8,'',"And it's not just *her.*"],[19.9,22.92,'A hive can hold','*60,000* bees,'],[22.96,25.68,'and almost all of them are','*female* workers.'],
+[25.74,27.0,'','They build the *comb.*'],[27.03,28.42,'','They gather the *nectar.*'],[28.46,29.62,'','They make the *honey.*'],
+[29.74,33.3,'The males, the drones,',"don't gather food from *flowers.*"],[33.42,35.55,'Their main job:','to *mate.*'],
+[35.66,39.85,'Over 1,400 years ago,','the Quran said *this:*'],
+[40.14,42.25,'Notice the command','to the *bee.*'],[42.3,44.7,"In Arabic, it's in",'the *feminine* form.'],[44.78,48.15,"And it's the females who build",'every one of those *homes.*'],[48.22,50.1,'','And Allah knows *best.*']];
+const ars=[[-9,-8,'وَأَوْحَىٰ رَبُّكَ إِلَى النَّحْلِ أَنِ اتَّخِذِي مِنَ الْجِبَالِ بُيُوتًا وَمِنَ الشَّجَرِ وَمِمَّا يَعْرِشُونَ','And your Lord inspired to the bee, "<em>Take for yourself</em> among the mountains, houses, and among the trees and [in] that which they construct."',260]];
+const labels=[[6.2,8.7,'Aristotle: "the king bee"',150,1060,'#b3b3b3'],[10.4,13.3,'1600s · Jan Swammerdam',170,1080,'#8fe6dc'],[14.9,18.2,'Ovaries',90,760,'#ff7fa8'],[16.6,18.2,'♛ Queen',250,470,'#ffcb7d'],
+[20.6,25.6,'Up to 60,000 bees',190,1010,'#ffcb7d'],[23.6,25.6,'♀ Workers: almost all',190,1070,'#ff9ec0'],[24.2,25.6,'♂ Drones: a few hundred',190,1130,'#7fb8ff'],
+[25.9,29.5,'♀ builds · gathers · makes honey',110,1080,'#ff9ec0'],[30.8,35.4,'♂ Drone',90,520,'#7fb8ff'],[32.4,35.4,'Never seen feeding on flowers',120,1060,'#ff8a8a'],[33.8,35.4,'Main job: mating',220,1120,'#7fb8ff']];
+const fades=[[4.45,4.75],[8.65,8.95],[18.2,18.45],[29.5,29.75],[35.42,35.65],[44.6,44.85],[50.05,50.15]];
+function word(t){if(t<40.1||t>44.7)return'';const a=Math.min(ramp(t,40.2,40.7),1-ramp(t,44.4,44.7));const r=ease(ramp(t,42.4,43.2));
+ return `<div style="position:absolute;top:330px;left:0;right:0;text-align:center;opacity:${a}">
+ <div style="font:700 108px Amiri;color:#ffe3ad;direction:rtl;text-shadow:0 0 30px rgba(255,190,90,.4)">اتَّخِذ<span style="color:${r>.5?'#ff9ec0':'#ffe3ad'}">ِي</span></div>
+ <div style="font:500 26px Man;color:rgba(255,255,255,.7);margin-top:2px">ittakhidh<span style="color:#ff9ec0">ī</span> · "take for yourself"</div>
+ <div style="margin-top:38px;opacity:${r};transform:translateY(${(1-r)*14}px)">
+ <div style="display:inline-block;font:800 34px Man;color:#fff;background:rgba(4,16,24,.8);border:1.5px solid rgba(255,158,192,.6);border-radius:14px;padding:14px 26px">command · <span style="color:#ff9ec0">feminine</span> · singular</div>
+ <div style="font:500 20px Mono;color:#8fe6dc;margin-top:16px;letter-spacing:2px">ـِي = "you" (feminine)</div></div></div>`;}
+
+window.render=(t,ta,hold)=>{ta=(ta===undefined)?t:ta;grad.style.opacity=hold?0:1;
+ bg.uniforms.t.value=ta;arch.rotation.y=Math.sin(ta*.4)*.22;arch2.rotation.y=-Math.sin(ta*.3)*.15;gold.position.y=((ta*.15)%2)-1;dust.rotation.y=ta*.02;
+ setBg('#2a1a06','#050302');comb.position.set(0,0,0);comb.rotation.set(0,0,0);comb.scale.setScalar(1);
+ queen.userData.abdMat.opacity=1;ovaries.visible=false;crownMat.color.set(0xa9b0b8);crownMat.opacity=1;queen.scale.setScalar(1);queen.rotation.set(0,0,0);
+ if(hold){ // HOLD: comb + swarm orbit
+  show(comb,swarm,cloud,dust);setComb(.75,1,.3);comb.position.set(0,-1.2,0);flySwarm(ta,[0,-1.2,0],3.6);
+  cam.position.set(Math.sin(ta*.08)*7,-2.5+Math.sin(ta*.05),15.5);cam.lookAt(0,-1.8,0);
+ } else if(t<4.6){ // hook: honey drop falls into a cell
+  show(comb,drop,dust);setComb(.35,1);const k=ramp(t,.1,3.4);drop.position.set(0,lerp(5.2,0.3,ease(k)),1.0);
+  const sq=t>3.3?ease(ramp(t,3.3,3.9)):0;drop.scale.set(1+sq*.4,1-sq*.55,1+sq*.4);drop.rotation.z=Math.PI;
+  if(t>3.4){setComb(.35+ease(ramp(t,3.4,4.5))*.12,1);}
+  camKeys(cam,[[0,[2.4,3.2,5.4],[0,1.4,0]],[3.3,[1.4,1.2,4.2],[0,.3,0]],[4.6,[1.8,.8,5.6],[0,.2,0]]],t);
+ } else if(t<8.8){ // the "king"
+  show(queen,dust);setBg('#1a1814','#040404');queen.position.set(0,0,0);fold(queen);queen.rotation.y=-.35+ta*.03;
+  crown.position.y=.34+.05*Math.sin(ta*2);
+  camKeys(cam,[[4.6,[1.0,1.4,8.6],[-.35,-.1,0]],[8.8,[.6,1.1,7.6],[-.35,-.1,0]]],t);
+ } else if(t<18.3){ // Swammerdam looks inside
+  show(queen,lens,dust);queen.position.set(0,0,0);fold(queen);queen.rotation.y=-.3+Math.sin(ta*.2)*.05;
+  const see=ease(ramp(t,13.5,15.2));queen.userData.abdMat.opacity=lerp(1,.22,see);ovaries.visible=see>.01;ovaries.material.opacity=see;
+  const qk=ease(ramp(t,16.4,17.4));crownMat.color.lerpColors(new THREE.Color(0xa9b0b8),new THREE.Color(0xffcb7d),qk);crown.position.y=.34+.05*Math.sin(ta*2)+qk*.06;
+  lens.position.set(-1.0,0,.9);lens.scale.setScalar(lerp(.2,.7,ease(ramp(t,12.6,13.8))));lens.visible=t>12.6&&t<16.3;lensMat.opacity=1-ramp(t,15.6,16.3);lens.lookAt(cam.position);
+  setBg('#1e1608','#040302');
+  camKeys(cam,[[8.8,[.6,1.2,7.6],[-.35,-.1,0]],[12.4,[.3,1.0,6.6],[-.5,-.1,0]],[15.2,[-.5,.9,4.6],[-.9,-.1,0]],[16.4,[-.2,1.0,5.8],[-.45,0,0]],[18.3,[.6,1.1,7.0],[-.35,0,0]]],t);
+ } else if(t<25.7){ // the hive: swarm
+  show(comb,swarm,cloud,dust,queen);setComb(.5,1);queen.position.set(.3,.6,.9);queen.scale.setScalar(.55);queen.rotation.set(0,.4,1.2);fold(queen);crownMat.color.set(0xffcb7d);
+  crown.visible=true;flySwarm(ta,[0,0,0],3.2);cloud.rotation.y=ta*.05;
+  camKeys(cam,[[18.3,[1.2,1.5,7.5],[0,.3,0]],[25.7,[2.6,2.4,15.5],[0,-.4,0]]],t);
+ } else if(t<29.6){ // build / gather / honey
+  const k=ramp(t,25.7,29.6);show(comb,hero,flower,dust,swarm);
+  if(t<27){setComb(.2,lerp(.35,1,ease(ramp(t,25.75,26.9))));}else setComb(t<28.4?.25:lerp(.25,1,ease(ramp(t,28.45,29.5))),1,t>28.9?ease(ramp(t,28.9,29.5))*.35:0);
+  flower.position.set(2.1,-1.9,2.6);flower.rotation.set(.5,0,-.15);flower.visible=t>26.9;
+  hero.position.set(lerp(.6,1.9,ease(ramp(t,26.9,27.8))),lerp(.8,-1.15,ease(ramp(t,26.9,27.8))),2.9);hero.rotation.set(0,-.6,-.3);hero.scale.setScalar(.9);flap(hero,ta);
+  flySwarm(ta,[0,0,0],2.6,.34);
+  camKeys(cam,[[25.7,[0,0,9.5],[0,.2,0]],[27,[1.6,-.4,8.4],[1.5,-.6,0]],[28.4,[1.2,-.2,8.8],[1.3,-.5,0]],[29.6,[0,0,10.5],[0,0,0]]],t);
+ } else if(t<35.5){ // drones
+  show(drone,flower,noMark,dust);setBg('#0d1622','#020406');drone.position.set(0,.6,0);drone.rotation.set(0,-.45+ta*.02,0);drone.scale.setScalar(1.25);flap(drone,ta,30);
+  flower.position.set(1.4,-1.8,-.6);flower.rotation.set(.35,0,0);flower.visible=t>31.6;
+  noMark.visible=t>32.3;noMark.position.set(1.4,-1.45,.4);noMark.scale.setScalar(ease(ramp(t,32.3,32.7))*.9);noMark.lookAt(cam.position);
+  camKeys(cam,[[29.6,[1.4,1.5,8.4],[.15,.3,0]],[32,[2.0,.5,9.0],[.5,-.5,0]],[35.5,[1.8,.8,9.4],[.45,-.3,0]]],t);
+ } else if(t<39.92){ // quran
+  show(arch,arch2,gold);setBg('#1a1406','#030201');const k=ease(ramp(t,35.7,36.9));arch.scale.setScalar(lerp(.7,1,k));arch.position.set(0,-1.4,0);arch2.position.set(0,-1.4,-.5);
+  camKeys(cam,[[35.5,[0,0,16],[0,-.8,0]],[39.92,[0,0,12.5],[0,-.8,0]]],t);
+ } else if(t<44.7){ // the word (comb behind, dimmed)
+  show(hero,dust);setBg('#1f1407','#030201');hero.position.set(0,-2.2,0);hero.rotation.set(.15,-.9+Math.sin(ta*.3)*.2,0);hero.scale.setScalar(1);flap(hero,ta);
+  camKeys(cam,[[39.92,[0,-.4,6.5],[0,-1.4,0]],[44.7,[.6,-.6,5.8],[0,-1.6,0]]],t);
+ } else { // her home: workers build, comb grows
+  show(comb,swarm,cloud,dust);const b=ease(ramp(t,44.8,48.2));setComb(lerp(.2,.85,b),lerp(.3,1,b),b*.35);flySwarm(ta,[0,0,0],lerp(2,3.3,b),.38);
+  camKeys(cam,[[44.7,[1.5,.6,7.5],[0,0,0]],[48.2,[2.2,1.6,13.5],[0,-.2,0]],[53.8,[1.2,2.2,15.5],[0,-.3,0]]],t);
+ }
+ renderer.render(scene,cam);
+ if(hold){const a=Math.min(ramp(hold.p,0,.45),1-ramp(hold.p,hold.dur-.35,hold.dur));
+  overlay(t,{tags:[[-1,999,'Surah An-Nahl 16:68']],caps:[],ars:[],labels:[],handle:HANDLE,fades:[],extra:()=>`<div style="position:absolute;inset:0;background:radial-gradient(ellipse at 50% 38%,rgba(3,4,6,.88),rgba(3,4,6,.6) 75%);opacity:${a}"></div>
+  <div class="ar" style="top:220px;opacity:${a};font-size:50px;transform:scale(${.95+.05*ease(ramp(hold.p,0,1))})">${hold.ar}</div>
+  <div class="en" style="top:520px;opacity:${a};font-size:30px">${hold.en}</div>
+  <div class="en" style="top:730px;opacity:${a*.85};font:500 20px Mono;letter-spacing:3px;color:#8fe6dc">${hold.ref}</div>
+  <div class="ref" style="opacity:${a}">Recitation: Mishary Alafasy · Translation: Saheeh International</div>`});return;}
+ overlay(t,{tags,caps,ars:[],labels,handle:HANDLE,fades,extra:t=>word(t)+(t>50.1?outroHTML(t,50.1,'Darkness upon<br>darkness','The deep sea · Surah An-Nur 24:40',HANDLE):'')});
+};
+window.T_END=T_END;window.ARS=ars;
+loadFonts().then(()=>{window.render(0);window.READY=true;});
+</script></body></html>
