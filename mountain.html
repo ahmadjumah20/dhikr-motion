@@ -1,0 +1,213 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"></head><body>
+<script type="importmap">{"imports":{"three":"./node_modules/three/build/three.module.js"}}</script>
+<script type="module">
+import {THREE,renderer,NOISE,makeBg,overlay,camKeys,ramp,ease,lerp,clamp,mihrab,starPoints,outroHTML,loadFonts} from './common.js';
+const HANDLE='@dhikr.motion';const T_END=56.5;
+const scene=new THREE.Scene();const bg=makeBg(scene);
+const cam=new THREE.PerspectiveCamera(40,720/1280,.05,400);
+const sC=h=>new THREE.Color(h).convertLinearToSRGB();const setC=(u,h)=>u.value.copy(sC(h));
+const setBg=(a,b)=>{bg.uniforms.c1.value.set(a);bg.uniforms.c2.value.set(b);};
+scene.add(new THREE.AmbientLight(0xbfd4ff,.7));
+const sun=new THREE.DirectionalLight(0xffe0b0,2.6);sun.position.set(-5,6,6);scene.add(sun);
+
+// ---- JS noise for geometry ----
+const hsh=(x,z)=>{const s=Math.sin(x*127.1+z*311.7)*43758.5453;return s-Math.floor(s);};
+const vn=(x,z)=>{const i=Math.floor(x),j=Math.floor(z),f=x-i,g=z-j,u=f*f*(3-2*f),v=g*g*(3-2*g);return lerp(lerp(hsh(i,j),hsh(i+1,j),u),lerp(hsh(i,j+1),hsh(i+1,j+1),u),v);};
+const ridged=(x,z)=>{let v=0,a=.5,w=1;for(let i=0;i<6;i++){let n=1-Math.abs(vn(x,z)*2-1);n*=n;v+=n*a*w;w=clamp(n*1.6);x=x*2.03+5.1;z=z*2.03+1.7;a*=.5;}return v;};
+const soft=(x,z)=>vn(x,z)*.6+vn(x*2.1,z*2.1)*.3+vn(x*4.3,z*4.3)*.1;
+
+// ---- crust slab = top terrain + underside + front cut wall (three sheets sharing only edges) ----
+const rockU=()=>({gold:{value:0},dim:{value:1},snow:{value:1.35},sunC:{value:new THREE.Color(1,.86,.66)},amb:{value:new THREE.Color(.3,.36,.48)},L:{value:new THREE.Vector3(-.65,.5,.55).normalize()},hazeC:{value:new THREE.Color('#88a')},haze:{value:0},deep:{value:8},t:{value:0}});
+const rockMat=u=>new THREE.ShaderMaterial({side:THREE.DoubleSide,uniforms:u,
+ vertexShader:`attribute float k;varying vec3 p,n;varying float kk,dist;void main(){p=position;n=normal;kk=k;vec4 mv=modelViewMatrix*vec4(position,1.);dist=-mv.z;gl_Position=projectionMatrix*mv;}`,
+ fragmentShader:NOISE+`uniform float gold,dim,snow,haze,deep,t;uniform vec3 sunC,amb,L,hazeC;varying vec3 p,n;varying float kk,dist;
+ void main(){vec3 N=normalize(n);float f=fbm(p*3.1);float g=fbm(p*11.);vec3 c;
+ if(kk<.5){N=normalize(N+(vec3(g,f,fbm(p*9.+4.))-.5)*.35);
+  c=mix(vec3(.20,.24,.15),vec3(.37,.33,.28),smoothstep(.1,.7,p.y+f*.4-.2));c*=.75+.6*g;
+  float s=smoothstep(snow-.15,snow+.2,p.y+(f-.5)*1.1)*smoothstep(.38,.62,N.y);c=mix(c,vec3(.93,.96,1.),s);
+  float l=max(dot(N,L),0.);c=c*(amb+sunC*l*1.25);}
+ else if(kk<1.5){float d=clamp(-p.y/deep,0.,1.);c=mix(vec3(.40,.32,.27),vec3(.30,.19,.16),d)*(.55+.9*g);
+  c*=.75+.35*sin(p.y*5.+f*7.);
+  float l=max(dot(N,normalize(vec3(L.x,.05,L.z))),0.);c=c*(vec3(.42,.34,.32)+sunC*l*1.2);
+  float crack=smoothstep(.07,.0,abs(f-.5))*smoothstep(.25,1.,d);c+=vec3(1.,.42,.1)*(crack*.7+pow(d,5.)*.55*(.8+.2*sin(t*1.5)));
+  float edge=1.-abs(N.z);c+=vec3(1.,.5,.2)*pow(edge,3.)*.22*(.3+d);
+  c+=gold*vec3(1.,.72,.3)*(.10+.35*pow(edge,2.)+crack*.5);}
+ else {float y=p.y+f*.35;float b=.5+.5*sin(y*9.);c=mix(vec3(.42,.32,.25),vec3(.27,.21,.19),b)*(.6+.8*g);
+  c=mix(c,vec3(.55,.2,.1),smoothstep(.35,1.,-p.y/deep)*.6);}
+ c=mix(c,hazeC,haze*smoothstep(6.,34.,dist));gl_FragColor=vec4(c*dim,1.);}`});
+function slab(top,bot,W,z0,z1,nx,nz,u,dense){
+ const wx=x=>dense?W/2*Math.sign(x)*Math.pow(Math.abs(x)/(W/2),2):x;const wz=z=>dense?(z<0?z0*Math.pow(z/z0,1.7):z1*Math.pow(z/z1,1.4)):z;
+ const grp=new THREE.Group(),mat=rockMat(u);
+ const sheet=(fn,k)=>{const g=new THREE.PlaneGeometry(W,z1-z0,nx,nz);g.rotateX(-Math.PI/2);g.translate(0,0,(z0+z1)/2);const a=g.attributes.position;
+  for(let i=0;i<a.count;i++){const x=wx(a.getX(i)),z=wz(a.getZ(i));a.setXYZ(i,x,fn(x,z),z);}g.computeVertexNormals();
+  if(k===1){const n=g.attributes.normal;for(let i=0;i<n.count;i++)n.setXYZ(i,-n.getX(i),-n.getY(i),-n.getZ(i));}
+  g.setAttribute('k',new THREE.Float32BufferAttribute(new Float32Array(a.count).fill(k),1));grp.add(new THREE.Mesh(g,mat));};
+ sheet(top,0);if(bot){sheet(bot,1);
+  const g=new THREE.PlaneGeometry(W,1,nx,12);const a=g.attributes.position;for(let i=0;i<a.count;i++){const x=wx(a.getX(i)),v=a.getY(i)+.5;a.setXYZ(i,x,lerp(bot(x,z1),top(x,z1),v),z1);}
+  g.computeVertexNormals();g.setAttribute('k',new THREE.Float32BufferAttribute(new Float32Array(a.count).fill(2),1));grp.add(new THREE.Mesh(g,mat));}
+ grp.userData.u=u;return grp;}
+
+// main mountain
+const hM=(x,z)=>{const r=Math.hypot(x*.95,z*1.1);const e=Math.exp(-Math.pow(r/1.75,2));const e2=Math.exp(-Math.pow(Math.hypot(x*.42,(z+1.6)*.9)/1.7,2));
+ return 2.5*e*(.55+.62*ridged(x*.75+3.2,z*.75+1.1))+1.15*e2*ridged(x*.8+9,z*.8+4)+.16*soft(x*1.3,z*1.3)-.06;};
+const bM=(x,z)=>{const r=Math.hypot(x*.9,z*1.05);const e=Math.exp(-Math.pow(r/2.05,2.6));return -1.0-.25*soft(x*.8+4,z*.8)-7.0*e*(.82+.3*soft(x*1.1+7,z*1.1+2))-.55*e*ridged(x*.9,z*.9+5);};
+const uM=rockU();const mtn=slab(hM,bM,30,-7,3,460,220,uM,true);scene.add(mtn);
+let peak=[0,-9,0];for(let x=-2;x<2;x+=.02)for(let z=-2;z<2;z+=.02){const y=hM(x,z);if(y>peak[1])peak=[x,y,z];}
+
+// Tibet section, 1 unit = 10 km below ground (surface height exaggerated)
+const sT=x=>ease(clamp((x+1.5)/2.3));
+const hT=(x,z)=>.9*sT(x)+sT(x)*.22*ridged(x*1.1,z*1.1)+1.05*Math.exp(-Math.pow((x-.35)/.55,2))*ridged(x*1.3+2,z*.9+3)+.07*soft(x*2,z*2);
+const bT=(x,z)=>-lerp(3,7.3,sT(x))-.12*soft(x*1.2,z);
+const uT=rockU();uT.deep.value=9;uT.snow.value=1.25;const tib=slab(hT,bT,30,-6,3,420,90,uT);scene.add(tib);
+const brk=(x,a,b,c)=>{const m=new THREE.MeshBasicMaterial({color:c});const g=new THREE.Group();const bar=(w,h,X,Y)=>{const q=new THREE.Mesh(new THREE.BoxGeometry(w,h,.04),m);q.position.set(X,Y,3.25);g.add(q);};
+ bar(.05,Math.abs(a-b)-.06,x,(a+b)/2);bar(.4,.05,x,a);bar(.4,.05,x,b);g.userData={a,b};return g;};
+const bk1=brk(-2.15,-.02,-3.03,0x8fe6dc),bk2=brk(2.0,.95,-7.3,0xffcb7d);scene.add(bk1,bk2);
+
+// wide land for the plumb-line shot and "resting place"
+const hL=(x,z)=>{const m=Math.exp(-Math.pow((z+16)/6,2))*(.55+.45*Math.exp(-Math.pow((x-4)/7,2)));return 7.6*m*ridged(x*.17+1.3,z*.17+6.2)+2.4*m*soft(x*.3,z*.3)+.10*soft(x*.9,z*.9);};
+const uL=rockU();uL.snow.value=3.4;uL.haze.value=.75;const land=slab(hL,null,70,-26,9,400,220,uL);scene.add(land);
+
+// ---- backdrop: sky above, glowing mantle below; y0 follows the far edge of the slab ----
+const bdU={y0:{value:0},s1:{value:sC('#16305a')},s2:{value:sC('#e8a878')},mA:{value:sC('#1d0805')},mB:{value:sC('#9c2f0c')},t:{value:0},st:{value:0},dim:{value:1}};
+const back=new THREE.Mesh(new THREE.PlaneGeometry(260,200),new THREE.ShaderMaterial({depthWrite:false,uniforms:bdU,vertexShader:`varying vec2 w;void main(){w=position.xy;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+ fragmentShader:NOISE+`uniform float y0,t,st,dim;uniform vec3 s1,s2,mA,mB;varying vec2 w;void main(){float y=w.y-y0;vec3 c;
+ if(y>0.){c=mix(s2,s1,pow(clamp(y/15.,0.,1.),.55));vec2 g=floor(w*15.);float s=step(.9978,h13(vec3(g,1.)));c+=s*st*(.4+.4*sin(t*2.+h13(vec3(g,2.))*30.))*smoothstep(1.,6.,y);}
+ else{float f=fbm(vec3(w*.28,t*.07));float f2=fbm(vec3(w*.7+f*2.,t*.1));c=mix(mA,mB,smoothstep(.35,.75,f2)*smoothstep(0.,-16.,y)*1.1);c*=.75+.5*smoothstep(-2.,-18.,y);}
+ gl_FragColor=vec4(c*dim,1.);}`}));
+back.position.z=-18;back.renderOrder=-5;scene.add(back);
+const edgeZ={m:-7};function backTo(ey,ez){const c=cam.position;bdU.y0.value=c.y+(ey-c.y)*(c.z+18)/(c.z-ez);}
+
+// ---- plumb line rig ----
+const rig=new THREE.Group();scene.add(rig);
+const wood=new THREE.MeshStandardMaterial({color:0x7a5234,roughness:.8}),brass=new THREE.MeshStandardMaterial({color:0xd9a441,roughness:.35,metalness:.55});
+const rod=(a,b,r,m)=>{const A=new THREE.Vector3(...a),B=new THREE.Vector3(...b);const c=new THREE.Mesh(new THREE.CylinderGeometry(r,r,A.distanceTo(B),14),m);c.position.copy(A).lerp(B,.5);c.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),B.clone().sub(A).normalize());return c;};
+const AP=3.0;[[-1.55,.35],[1.55,.35],[-.75,-1.6]].forEach(f=>rig.add(rod([f[0],-.1,f[1]],[f[0]*.04,AP,f[1]*.04],.04,wood)));
+{const c=new THREE.Mesh(new THREE.CylinderGeometry(.14,.17,.14,28),brass);c.position.y=AP+.05;rig.add(c);}
+const bobG=new THREE.Group();bobG.position.set(0,AP-.02,.12);rig.add(bobG);
+const SL=1.75;bobG.add(rod([0,0,0],[0,-SL,0],.011,new THREE.MeshBasicMaterial({color:0xffffff})));
+{const b=new THREE.Mesh(new THREE.LatheGeometry([[0,-.42],[.04,-.34],[.13,-.1],[.14,0],[.09,.07],[.035,.1],[0,.1]].map(p=>new THREE.Vector2(...p)),28),brass);b.position.y=-SL-.06;bobG.add(b);}
+const guide=(c)=>{const l=new THREE.Group();const m=new THREE.MeshBasicMaterial({color:c,transparent:true});for(let i=0;i<13;i++){const q=new THREE.Mesh(new THREE.BoxGeometry(.018,.09,.018),m);q.position.y=-.08-i*.17;l.add(q);}l.position.set(0,AP-.05,.04);l.userData.m=m;rig.add(l);return l;};
+const gV=guide(0xffffff),gP=guide(0xff7a5a);gP.position.z=-.02;
+
+// ---- iceberg ----
+const berg=new THREE.Group();scene.add(berg);
+{const g=new THREE.IcosahedronGeometry(1,40);const a=g.attributes.position;for(let i=0;i<a.count;i++){const x=a.getX(i),y=a.getY(i),z=a.getZ(i);const an=Math.atan2(z,x);
+  const R=1+.35*(soft(x*1.6+5+y,z*1.6+y*1.3+8)-.5)+.30*(ridged(x*1.1+4,y*1.2+z*.9+3)-.4);
+  const u=y;const Y=u>0?u*1.75*R*(.8+.45*soft(an+3,2)):u*5.2*(.9+.1*R);const w=u>0?1.45*Math.pow(1-u*.55,1.)*R:(1.45+1.35*Math.sin(Math.min(1,-u*1.6)*Math.PI*.5))*R;a.setXYZ(i,x*w,Y,z*w);}
+ g.computeVertexNormals();
+ berg.add(new THREE.Mesh(g,new THREE.ShaderMaterial({vertexShader:`varying vec3 p,n;void main(){p=position;n=normal;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+ fragmentShader:NOISE+`varying vec3 p,n;void main(){vec3 dx=dFdx(p),dy=dFdy(p);vec3 N=normalize(mix(normalize(n),normalize(cross(dx,dy)),.35));float l=max(dot(N,normalize(vec3(-.6,.6,.6))),0.);float f=fbm(p*2.6);vec3 c=mix(vec3(.62,.78,.9),vec3(1.),l)*(.82+.3*f);
+ if(p.y<0.){float d=clamp(-p.y/5.4,0.,1.);c=mix(vec3(.35,.8,.88),vec3(.05,.25,.42),d)*(.45+.75*l+.35*f);}gl_FragColor=vec4(c,1.);}`})));}
+const sea=new THREE.Mesh(new THREE.PlaneGeometry(90,24),new THREE.ShaderMaterial({transparent:true,side:THREE.DoubleSide,depthWrite:false,uniforms:{t:{value:0}},vertexShader:`varying vec3 p;void main(){p=(modelMatrix*vec4(position,1.)).xyz;gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);}`,
+ fragmentShader:NOISE+`uniform float t;varying vec3 p;void main(){float f=fbm(vec3(p.x*1.2,p.z*1.2,t*.4));gl_FragColor=vec4(mix(vec3(.07,.35,.48),vec3(.6,.9,.97),pow(f,2.2)),.62);}`}));
+sea.rotation.x=-Math.PI/2;sea.position.set(0,0,-12);berg.add(sea);
+
+// ---- tent + stake ----
+const camp=new THREE.Group();scene.add(camp);
+const hS=(x,z)=>.10*soft(x*.6+3,z*.6)+.25*soft(x*.2,z*.25+4)*clamp(-z/4)-.08;
+const sandM=new THREE.ShaderMaterial({side:THREE.DoubleSide,uniforms:{wall:{value:0}},vertexShader:`attribute float k;varying vec3 p,n;varying float kk;void main(){p=position;n=normal;kk=k;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+ fragmentShader:NOISE+`varying vec3 p,n;varying float kk;void main(){float g=fbm(p*14.);vec3 c;if(kk<.5){float r=.5+.5*sin(p.x*9.+p.z*22.+fbm(p*1.5)*9.);float l=max(dot(normalize(n),normalize(vec3(-.6,.45,.4))),0.);c=vec3(.80,.55,.34)*(.42+.75*l)*(.86+.16*r+.15*g);c=mix(c,vec3(.42,.26,.30),smoothstep(3.,16.,-p.z)*.7);}
+ else{float y=p.y+fbm(p*1.3)*.5;float b=.5+.5*sin(y*7.);c=mix(vec3(.52,.33,.20),vec3(.34,.21,.14),b)*(.6+.8*g);float st=smoothstep(.73,.76,fbm(p*vec3(4.,6.,4.)+3.));c=mix(c,vec3(.6,.5,.42),st);c*=1.-.55*smoothstep(0.,-4.5,p.y);}
+ gl_FragColor=vec4(c,1.);}`});
+{const add=(g,k)=>{g.computeVertexNormals();g.setAttribute('k',new THREE.Float32BufferAttribute(new Float32Array(g.attributes.position.count).fill(k),1));camp.add(new THREE.Mesh(g,sandM));};
+ const g=new THREE.PlaneGeometry(60,20,300,120);g.rotateX(-Math.PI/2);g.translate(0,0,-10);let a=g.attributes.position;for(let i=0;i<a.count;i++)a.setY(i,hS(a.getX(i),a.getZ(i)));add(g,0);
+ const w=new THREE.PlaneGeometry(60,1,300,10);a=w.attributes.position;for(let i=0;i<a.count;i++){const x=a.getX(i);a.setXYZ(i,x,lerp(-9,hS(x,0),a.getY(i)+.5),0);}add(w,1);}
+const PX=-.75,tilt=-.22; // stake leans away from the tent
+const stake=new THREE.Group();camp.add(stake);
+{const m=new THREE.MeshStandardMaterial({color:0x9a6a3c,roughness:.8});const L=3.5;const b=new THREE.Mesh(new THREE.CylinderGeometry(.14,.14,L,20),m);b.position.y=-L/2+.75;stake.add(b);
+ const tip=new THREE.Mesh(new THREE.ConeGeometry(.139,.5,20),m);tip.rotation.x=Math.PI;tip.position.y=-L+.75-.25;stake.add(tip);
+ const cap=new THREE.Mesh(new THREE.CylinderGeometry(.19,.17,.14,20),new THREE.MeshStandardMaterial({color:0xb98550,roughness:.8}));cap.position.y=.81;stake.add(cap);
+ const loop=new THREE.Mesh(new THREE.TorusGeometry(.165,.035,10,28),new THREE.MeshStandardMaterial({color:0xe8d7b0,roughness:.9}));loop.rotation.x=Math.PI/2;loop.position.y=.55;stake.add(loop);}
+stake.rotation.z=-tilt;
+const ropeM=new THREE.MeshStandardMaterial({color:0xe8d7b0,roughness:.9});
+const tent=new THREE.Group();camp.add(tent);
+{const cl=new THREE.MeshStandardMaterial({color:0x5b3426,roughness:.95,side:THREE.DoubleSide});const cl2=new THREE.MeshStandardMaterial({color:0xc9a06a,roughness:.95,side:THREE.DoubleSide});
+ // ridge roof as sagging sheet, x from 1.2 to 6, peaks at poles
+ const N=60,M=30,g=new THREE.PlaneGeometry(1,1,N,M),a=g.attributes.position,col=[];for(let i=0;i<a.count;i++){const u=a.getX(i)+.5,v=a.getY(i)+.5;const x=lerp(.9,6.4,u),z=lerp(-1.2,-5,v);
+  const y=.95+1.75*Math.sin(Math.PI*u)**.75*(.55+.45*Math.sin(Math.PI*clamp(v*1.0)))+.12*Math.cos(u*Math.PI*6);a.setXYZ(i,x,y,z);const s=Math.floor(v*9)%3===1?1:0;const c=new THREE.Color(s?0xb98a55:0x4a2a20);col.push(c.r,c.g,c.b);}
+ g.setAttribute('color',new THREE.Float32BufferAttribute(col,3));g.computeVertexNormals();tent.add(new THREE.Mesh(g,new THREE.MeshStandardMaterial({vertexColors:true,roughness:.95,side:THREE.DoubleSide})));
+ const bk=new THREE.Mesh(new THREE.PlaneGeometry(3.6,1.6),new THREE.MeshStandardMaterial({color:0x3a2018,roughness:1,side:THREE.DoubleSide}));bk.position.set(3.65,.75,-5.05);tent.add(bk);
+ [[.98,1.05],[2.7,2.2],[4.6,2.2],[6.3,1.05]].forEach(([x,h])=>tent.add(rod([x,0,-1.28],[x,h-.06,-1.28],.045,wood)));
+ const glow=new THREE.PointLight(0xffb060,9,7,1.6);glow.position.set(3.4,.9,-2.6);tent.add(glow);}
+const rp=[PX+Math.sin(tilt)*-.55*-1+.0,.55,.2];
+const rope=rod([PX-.55*Math.sin(-tilt)*1,.55*Math.cos(tilt)+.0,.2],[.98,.98,-1.25],.026,ropeM);camp.add(rope);
+
+// ---- person on the summit (faceless cloaked silhouette, seen from behind) ----
+const man=new THREE.Group();scene.add(man);
+{const m=new THREE.MeshStandardMaterial({color:0x6b4a35,roughness:.95,side:THREE.DoubleSide});
+ const b=new THREE.Mesh(new THREE.LatheGeometry(new THREE.SplineCurve([[.33,0],[.29,.35],[.25,.8],[.27,1.15],[.24,1.34],[.135,1.46],[.15,1.6],[.125,1.74],[.06,1.82],[0,1.84]].map(p=>new THREE.Vector2(...p))).getPoints(60),40),m);b.scale.z=.72;
+ const a=b.geometry.attributes.position;for(let i=0;i<a.count;i++){const x=a.getX(i),y=a.getY(i),z=a.getZ(i),an=Math.atan2(z,x),f=1+.05*Math.sin(an*9)*clamp((1.2-y)/1.0);a.setX(i,x*f+.05*clamp((.5-y)/.5));a.setZ(i,z*f);}b.geometry.computeVertexNormals();man.add(b);}
+man.position.set(peak[0],peak[1]-.015,peak[2]);man.scale.setScalar(.15);
+
+// ---- QURAN beat ----
+const arch=mihrab(1.25);scene.add(arch);const arch2=mihrab(2.3,0x8fe6dc,.22);scene.add(arch2);
+const gold=starPoints(180,[7,12,4],0xffcb7d,.045);scene.add(gold);
+const all=[mtn,tib,bk1,bk2,land,back,rig,berg,camp,man,arch,arch2,gold];function show(...o){all.forEach(x=>x.visible=o.includes(x));}
+
+const tags=[[0,5.52,'06 · beneath you'],[5.52,17.05,'the missing pull'],[17.05,27.7,'the idea'],[27.7,33.85,'measured'],[33.85,39.08,'1,400 years ago'],[39.08,45.7,'the stake'],[45.7,52.7,'what holds you']];
+const caps=[[0,3.2,"You've only ever seen the *smallest part*",'of a *mountain.*'],[3.3,5.5,'The rest is','*under your feet.*'],
+[5.65,8.4,'In the 1800s,','surveyors in *India*'],[8.45,11.1,'hung a weight on a string','near the *Himalayas.*'],[11.15,13.75,'The mountains should have','pulled it *sideways.*'],[13.8,14.8,'','And they *did.*'],[14.85,17.0,'But far less than','the *math* said.'],
+[17.2,20.85,'In 1855, George Airy','had an *idea.*'],[21.0,23.38,"Mountains don't just",'sit *on* the Earth.'],[23.42,26.15,'They float in it,','with *deep roots* below.'],[26.2,27.65,'A bit like an','*iceberg.*'],
+[27.8,30.8,'Normal crust is about','*30 kilometers* thick.'],[30.85,33.8,"Under southern Tibet, it's",'more than *70.*'],
+[33.95,39.06,'Over 1,400 years ago, the Quran said','this about *the mountains:*'],
+[39.12,40.25,'','A *stake.*'],[40.28,42.22,'Like the one that','holds down a *tent.*'],[42.28,45.65,'The part that does the holding',"is the part you *can't see.*"],
+[45.8,47.75,'Maybe people are','like that *too.*'],[47.8,50.85,'What keeps you standing','is what *nobody sees.*'],[50.9,52.7,'','And Allah knows *best.*']];
+const ars=[[-9,-8,'أَلَمْ نَجْعَلِ الْأَرْضَ مِهَادًا','"Have We not made the earth a <em>resting place?</em>"',260],[-9,-8,'وَالْجِبَالَ أَوْتَادًا','"And the mountains as <em>stakes?</em>"',260]];
+const labels=[[11.6,16.95,'What the math predicted',390,1010,'#ff7a5a'],[14.4,16.95,'What they measured',390,1066,'#ffcb7d'],[8.6,16.95,'Deflection exaggerated to be visible',46,1150,'#8a94a0'],
+[24.6,26.0,'Not to scale',46,1150,'#8a94a0'],[29.3,33.7,'~30 km',225,640,'#8fe6dc'],[31.6,33.7,'70+ km',510,820,'#ffcb7d'],[28.4,33.7,'Surface height exaggerated',46,1150,'#8a94a0']];
+const fades=[[5.4,5.7],[16.95,17.2],[26.0,26.3],[27.6,27.85],[33.75,34.0],[45.6,45.85]];
+
+const day=()=>{setC(bdU.s1,'#23497f');setC(bdU.s2,'#e9a87c');bdU.st.value=0;};
+const night=()=>{setC(bdU.s1,'#060c22');setC(bdU.s2,'#34305c');bdU.st.value=1;};
+const litDay=u=>{u.sunC.value.setRGB(1,.86,.66);u.amb.value.setRGB(.30,.36,.48);u.gold.value=0;u.dim.value=1;};
+const litNight=u=>{u.sunC.value.setRGB(.62,.68,.95);u.amb.value.setRGB(.20,.24,.40);u.dim.value=1;};
+
+window.render=(t,ta,hold)=>{ta=(ta===undefined)?t:ta;
+ bg.uniforms.t.value=ta;bdU.t.value=ta;[uM,uT,uL].forEach(u=>u.t.value=ta);sea.material.uniforms.t.value=ta;setC(bdU.mA,'#1d0805');setC(bdU.mB,'#9c2f0c');
+ arch.rotation.y=Math.sin(ta*.4)*.22;arch2.rotation.y=-Math.sin(ta*.3)*.15;gold.position.y=((ta*.15)%2)-1;mtn.position.y=0;mtn.rotation.y=0;
+ setBg('#0a1830','#020509');day();[uM,uT,uL].forEach(litDay);sun.intensity=2.6;sun.color.set(0xffe0b0);
+ if(hold){night();litNight(uM);
+  if(hold.ai===0){show(mtn,back);const q=hold.p/hold.dur;camKeys(cam,[[0,[-1.2,2.3,12.5],[0,3.1,0]],[1,[-.4,2.1,13.2],[0,2.9,0]]],q);}
+  else{show(mtn,back);const q=hold.p/hold.dur;uM.gold.value=ease(ramp(q,.15,.6));camKeys(cam,[[0,[-.4,2.1,13.2],[0,2.9,0]],[.62,[0,-1.4,27],[0,-1.5,0]],[1,[.3,-1.5,27.5],[0,-1.6,0]]],q);}
+  backTo(-.4,-7);
+ } else if(t<5.55){ // HOOK: summit, then drop to reveal the root
+  show(mtn,back);camKeys(cam,[[0,[-2.6,2.0,6.2],[.1,2.05,0]],[2.9,[-1.5,2.2,7.4],[0,2.0,0]],[4.6,[0,-2.6,24],[0,-2.3,0]],[5.55,[.3,-2.8,24.6],[0,-2.4,0]]],t);backTo(-.4,-7);
+ } else if(t<17.1){ // PLUMB LINE
+  show(land,rig,back);rig.position.set(-.25,hL(-.25,3.2),3.2);
+  const sw=.02*Math.sin(ta*2.2);const m=ease(ramp(t,12.3,14.5))*.10;const p=ease(ramp(t,11.5,13.2))*.33;
+  bobG.rotation.z=m+sw*(1-.6*ramp(t,12,14));gP.rotation.z=p;gP.userData.m.opacity=ramp(t,11.5,12);gV.userData.m.opacity=.45*ramp(t,11.2,11.8);gP.visible=t>11.5;gV.visible=t>11.2;
+  camKeys(cam,[[5.5,[2.4,1.5,13.6],[0,2.7,0]],[11,[.4,1.5,10.6],[0,2.55,0]],[17.1,[0,1.6,9.8],[0,2.45,0]]],t);backTo(-.3,-26);
+  setC(bdU.s2,'#f3c79c');setC(uL.hazeC,'#c9a596');
+ } else if(t<26.15){ // AIRY: floating crust
+  show(mtn,back);mtn.position.y=.10*Math.sin((ta-17)*1.5)*ramp(t,23.2,24);
+  camKeys(cam,[[17.1,[-3.5,2.6,10.5],[0,1.2,0]],[21,[-2.4,1.6,12],[0,.7,0]],[23.3,[-1,-1.5,23],[0,-2.2,0]],[26.2,[1.2,-2.6,24.5],[0,-2.4,0]]],t);backTo(-.4,-7);
+ } else if(t<27.75){ // ICEBERG
+  show(berg,back);berg.position.y=.08*Math.sin(ta*1.6);berg.rotation.y=.12*(t-26.9);
+  setC(bdU.s1,'#4b86b4');setC(bdU.s2,'#dcebf0');setC(bdU.mA,'#0a4a66');setC(bdU.mB,'#02141f');
+  camKeys(cam,[[26.1,[0,.45,18.5],[0,-1.3,0]],[27.75,[0,.35,20],[0,-1.4,0]]],t);backTo(0,-23.9);bdU.y0.value=berg.position.y;
+ } else if(t<33.9){ // THICKNESS
+  show(tib,back,bk1,bk2);const a=ease(ramp(t,28.5,29.6)),b=ease(ramp(t,31.2,32.9));
+  [[bk1,a],[bk2,b]].forEach(([g,k])=>{g.visible=k>.01;const T=g.userData.a;g.scale.y=Math.max(k,.01);g.position.y=T*(1-k);});
+  camKeys(cam,[[27.7,[-1.2,-.6,19],[-1.0,-.9,0]],[30.8,[-.7,-1.2,20],[-.5,-1.4,0]],[33.9,[0,-2,22],[0,-2.0,0]]],t);backTo(-1.5,-6);
+ } else if(t<39.08){ // QURAN
+  show(arch,arch2,gold);const k=ease(ramp(t,34,35.2));arch.scale.setScalar(lerp(.7,1,k));arch.position.set(0,-1.4,0);arch2.position.set(0,-1.4,-.5);
+  camKeys(cam,[[33.85,[0,0,16],[0,-.8,0]],[39.08,[0,0,12.8],[0,-.8,0]]],t);
+ } else if(t<45.72){ // STAKE
+  show(camp,back);setC(bdU.s1,'#27386e');setC(bdU.s2,'#f0a070');sun.color.set(0xffc890);
+  stake.position.set(PX,0,.24);
+  camKeys(cam,[[39.08,[-.9,1.0,6.6],[-.35,1.0,0]],[40.3,[-.8,1.1,7.0],[-.3,1.05,0]],[42.2,[1.1,1.7,13.5],[1.2,1.3,0]],[44,[-.5,-.5,11.8],[-.1,-.35,0]],[45.75,[-.6,-.7,11.2],[-.15,-.5,0]]],t);backTo(-.2,-20);
+ } else { // PERSON -> whole mountain
+  show(mtn,back,man);night();litNight(uM);sun.color.set(0xb8c8ff);sun.intensity=2.4;uM.gold.value=ease(ramp(t,48.2,50));
+  const [x,y,z]=peak;camKeys(cam,[[45.7,[x-.35,y+.22,z+1.7],[x,y+.24,z]],[47.7,[x-.2,y+.2,z+2.3],[x,y+.22,z]],[50.1,[0,-2.4,24],[0,-2.3,0]],[56.5,[.5,-2.7,26],[0,-2.3,0]]],t);backTo(-.4,-7);
+ }
+ renderer.render(scene,cam);
+ if(hold){const a=Math.min(ramp(hold.p,0,.45),1-ramp(hold.p,hold.dur-.35,hold.dur));
+  overlay(t,{tags:[[0,99,'Surah An-Naba '+(hold.ai?'78:7':'78:6')]],caps:[],ars:[],labels:[],handle:HANDLE,fades:[],extra:()=>`<div class="ar" style="top:165px;opacity:${a};font-size:62px;transform:scale(${.95+.05*ease(ramp(hold.p,0,1))})">${hold.ar}</div>
+  <div class="en" style="top:285px;opacity:${a}">${hold.en}</div>
+  <div class="en" style="top:${hold.ai?345:390}px;opacity:${a*.85};font:500 20px Mono;letter-spacing:3px;color:#8fe6dc">${hold.ref}</div>
+  <div class="ref" style="opacity:${a};color:rgba(255,255,255,.85);text-shadow:0 1px 6px #000,0 0 3px #000">Recitation: Mishary Alafasy · Translation: Saheeh International</div>`});return;}
+ overlay(t,{tags,caps,ars:[],labels,handle:HANDLE,fades,extra:t=>(t>52.75?outroHTML(t,52.75,'You heard her<br>before you saw her','Surah An-Nahl 16:78',HANDLE):'')});
+};
+window.cam=cam;window.T_END=T_END;window.ARS=ars;
+loadFonts().then(()=>{window.render(0);window.READY=true;});
+</script></body></html>

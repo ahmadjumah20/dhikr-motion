@@ -69,3 +69,4 @@ Caption style (short + nice, Ahmad rejected long ones): one emotional line + the
 
 ## Learnings
 - 2026-12-13: fingerprints (68s) got 685 views, 8.6% engagement, but avg watch time only ~12s. Retention drops early: keep videos ~45–60s, put the most striking visual + hook in the first 3s, and cut slow beats.
+- 2026-12-18 weekly check: sleep/soul (91s) 840 views, 14.5% engagement, 117 likes, 13.5s avg watch; fingerprints 808 views, 9.7%, 76 likes, 13.0s. Personal "this is about you/your body" topics win, so those todos moved up. (Universe metrics not synced in Buffer; bee and deep-sea were still unapproved drafts.)
